@@ -399,9 +399,9 @@ private:
 
     // Currently bound PipelineStage (null for manually configured pipelines) and the state of its bindings.
     const PipelineStage*                                m_ActiveStage       = nullptr;
-    const std::vector<StageBindingDesc>*                m_StageBindingDescs = nullptr;
+    const std::vector<StageBindingDesc>* m_StageBindingDescs = nullptr;                     // static list of what the shader expects from reflection and PipelineStage header.
     bool                                                m_StageIsCompute    = false;
-    std::vector<StageBinding>                           m_StageBindings;
+    std::vector<StageBinding>                           m_StageBindings;                    // live record of what you actually bound that frame, plus which subresources and states they need
     // True when the next Draw/Dispatch has to run ValidateStage: after Bind, after a resource binding
     // changed, after an outside barrier on a bound resource, and always while a UAV is bound
     // (every UAV use gets a UAV barrier).

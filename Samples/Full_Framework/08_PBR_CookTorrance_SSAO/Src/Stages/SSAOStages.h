@@ -8,16 +8,16 @@
 
 inline GraphicsStageDesc MakeSSAOStageDesc(const RenderTarget& output)
 {
-    return MakeFullscreenStageDesc(L"SSAO", L"SSAO_PS.cso", output);
+    return MakeFullscreenStageDesc(L"SSAO", L"SSAO_PS.hlsl", output);
 }
 
 inline GraphicsStageDesc MakeSSAOBlurStageDesc(const RenderTarget& output)
 {
-    return MakeFullscreenStageDesc(L"SSAO Blur", L"SSAOBlur_PS.cso", output);
+    return MakeFullscreenStageDesc(L"SSAO Blur", L"SSAOBlur_PS.hlsl", output);
 }
 
 // Writes AO as grayscale into the HDR target for the AO_Raw / AO_Blurred view modes.
 inline GraphicsStageDesc MakeSSAODebugCopyStageDesc(const RenderTarget& output)
 {
-    return MakeFullscreenStageDesc(L"SSAO Debug Copy", L"SSAODebugCopy_PS.cso", output);
+    return MakeFullscreenStageDesc(L"SSAO Debug Copy", L"SSAODebugCopy_PS.hlsl", output);
 }

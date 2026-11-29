@@ -5,7 +5,132 @@
 
 #include <Framework/3RD_Party/Helpers.h>
 
-//#include <type_traits> // std::hash
+// Each Texture caches one view per view description, keyed by this hash.
+namespace
+{
+    // Source: https://stackoverflow.com/questions/2590677/how-do-i-combine-hash-values-in-c0x
+    template <typename T>
+    void HashCombine(std::size_t& seed, const T& v)
+    {
+        std::hash<T> hasher;
+        seed ^= hasher(v) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
+    }
+
+    std::size_t HashViewDesc(const D3D12_SHADER_RESOURCE_VIEW_DESC& srvDesc)
+    {
+        std::size_t seed = 0;
+
+        HashCombine(seed, srvDesc.Format);
+        HashCombine(seed, srvDesc.ViewDimension);
+        HashCombine(seed, srvDesc.Shader4ComponentMapping);
+
+        switch (srvDesc.ViewDimension)
+        {
+        case D3D12_SRV_DIMENSION_BUFFER:
+            HashCombine(seed, srvDesc.Buffer.FirstElement);
+            HashCombine(seed, srvDesc.Buffer.NumElements);
+            HashCombine(seed, srvDesc.Buffer.StructureByteStride);
+            HashCombine(seed, srvDesc.Buffer.Flags);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE1D:
+            HashCombine(seed, srvDesc.Texture1D.MostDetailedMip);
+            HashCombine(seed, srvDesc.Texture1D.MipLevels);
+            HashCombine(seed, srvDesc.Texture1D.ResourceMinLODClamp);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE1DARRAY:
+            HashCombine(seed, srvDesc.Texture1DArray.MostDetailedMip);
+            HashCombine(seed, srvDesc.Texture1DArray.MipLevels);
+            HashCombine(seed, srvDesc.Texture1DArray.FirstArraySlice);
+            HashCombine(seed, srvDesc.Texture1DArray.ArraySize);
+            HashCombine(seed, srvDesc.Texture1DArray.ResourceMinLODClamp);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE2D:
+            HashCombine(seed, srvDesc.Texture2D.MostDetailedMip);
+            HashCombine(seed, srvDesc.Texture2D.MipLevels);
+            HashCombine(seed, srvDesc.Texture2D.PlaneSlice);
+            HashCombine(seed, srvDesc.Texture2D.ResourceMinLODClamp);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
+            HashCombine(seed, srvDesc.Texture2DArray.MostDetailedMip);
+            HashCombine(seed, srvDesc.Texture2DArray.MipLevels);
+            HashCombine(seed, srvDesc.Texture2DArray.FirstArraySlice);
+            HashCombine(seed, srvDesc.Texture2DArray.ArraySize);
+            HashCombine(seed, srvDesc.Texture2DArray.PlaneSlice);
+            HashCombine(seed, srvDesc.Texture2DArray.ResourceMinLODClamp);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE2DMS:
+            //                HashCombine(seed, srvDesc.Texture2DMS.UnusedField_NothingToDefine);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY:
+            HashCombine(seed, srvDesc.Texture2DMSArray.FirstArraySlice);
+            HashCombine(seed, srvDesc.Texture2DMSArray.ArraySize);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE3D:
+            HashCombine(seed, srvDesc.Texture3D.MostDetailedMip);
+            HashCombine(seed, srvDesc.Texture3D.MipLevels);
+            HashCombine(seed, srvDesc.Texture3D.ResourceMinLODClamp);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURECUBE:
+            HashCombine(seed, srvDesc.TextureCube.MostDetailedMip);
+            HashCombine(seed, srvDesc.TextureCube.MipLevels);
+            HashCombine(seed, srvDesc.TextureCube.ResourceMinLODClamp);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURECUBEARRAY:
+            HashCombine(seed, srvDesc.TextureCubeArray.MostDetailedMip);
+            HashCombine(seed, srvDesc.TextureCubeArray.MipLevels);
+            HashCombine(seed, srvDesc.TextureCubeArray.First2DArrayFace);
+            HashCombine(seed, srvDesc.TextureCubeArray.NumCubes);
+            HashCombine(seed, srvDesc.TextureCubeArray.ResourceMinLODClamp);
+            break;
+        }
+
+        return seed;
+    }
+
+    std::size_t HashViewDesc(const D3D12_UNORDERED_ACCESS_VIEW_DESC& uavDesc)
+    {
+        std::size_t seed = 0;
+
+        HashCombine(seed, uavDesc.Format);
+        HashCombine(seed, uavDesc.ViewDimension);
+
+        switch (uavDesc.ViewDimension)
+        {
+        case D3D12_UAV_DIMENSION_BUFFER:
+            HashCombine(seed, uavDesc.Buffer.FirstElement);
+            HashCombine(seed, uavDesc.Buffer.NumElements);
+            HashCombine(seed, uavDesc.Buffer.StructureByteStride);
+            HashCombine(seed, uavDesc.Buffer.CounterOffsetInBytes);
+            HashCombine(seed, uavDesc.Buffer.Flags);
+            break;
+        case D3D12_UAV_DIMENSION_TEXTURE1D:
+            HashCombine(seed, uavDesc.Texture1D.MipSlice);
+            break;
+        case D3D12_UAV_DIMENSION_TEXTURE1DARRAY:
+            HashCombine(seed, uavDesc.Texture1DArray.MipSlice);
+            HashCombine(seed, uavDesc.Texture1DArray.FirstArraySlice);
+            HashCombine(seed, uavDesc.Texture1DArray.ArraySize);
+            break;
+        case D3D12_UAV_DIMENSION_TEXTURE2D:
+            HashCombine(seed, uavDesc.Texture2D.MipSlice);
+            HashCombine(seed, uavDesc.Texture2D.PlaneSlice);
+            break;
+        case D3D12_UAV_DIMENSION_TEXTURE2DARRAY:
+            HashCombine(seed, uavDesc.Texture2DArray.MipSlice);
+            HashCombine(seed, uavDesc.Texture2DArray.FirstArraySlice);
+            HashCombine(seed, uavDesc.Texture2DArray.ArraySize);
+            HashCombine(seed, uavDesc.Texture2DArray.PlaneSlice);
+            break;
+        case D3D12_UAV_DIMENSION_TEXTURE3D:
+            HashCombine(seed, uavDesc.Texture3D.MipSlice);
+            HashCombine(seed, uavDesc.Texture3D.FirstWSlice);
+            HashCombine(seed, uavDesc.Texture3D.WSize);
+            break;
+        }
+
+        return seed;
+    }
+}
 
 Texture::Texture(TextureUsage textureUsage, const std::wstring& name )
     : Resource(name)
@@ -88,8 +213,9 @@ void Texture::Resize(uint32_t width, uint32_t height, uint32_t depthOrArraySize 
 
         auto device = Application::Get().GetDevice();
 
+        const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
         ThrowIfFailed( device->CreateCommittedResource(
-            &CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT),
+            &defaultHeap,
             D3D12_HEAP_FLAG_NONE,
             &resDesc,
             D3D12_RESOURCE_STATE_COMMON,
@@ -254,7 +380,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE Texture::GetShaderResourceView(const D3D12_SHADER_RE
     std::size_t hash = 0;
     if (srvDesc)
     {
-        hash = std::hash<D3D12_SHADER_RESOURCE_VIEW_DESC>{}(*srvDesc);
+        hash = HashViewDesc(*srvDesc);
     }
 
     std::lock_guard<std::mutex> lock(m_ShaderResourceViewsMutex);
@@ -274,7 +400,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE Texture::GetUnorderedAccessView(const D3D12_UNORDERE
     std::size_t hash = 0;
     if (uavDesc)
     {
-        hash = std::hash<D3D12_UNORDERED_ACCESS_VIEW_DESC>{}(*uavDesc);
+        hash = HashViewDesc(*uavDesc);
     }
 
     std::lock_guard<std::mutex> guard(m_UnorderedAccessViewsMutex);

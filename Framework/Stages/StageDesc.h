@@ -2,6 +2,7 @@
 
 #include <Framework/3RD_Party/D3D/d3dx12.h>
 #include <Framework/Material/RenderTarget.h>
+#include <Framework/ShaderCompiler/Shader.h>
 
 #include <stdexcept>
 #include <string>
@@ -39,9 +40,16 @@ struct GraphicsStageDesc
 {
     std::wstring Name;   // debug name for PIX / errors
 
-    // Compiled shader bytecode filenames, relative to the shader bytecode dir.
+    // HLSL files. Compiled on first use, see ShaderCompiler for how names are looked up.
     std::wstring VS;
     std::wstring PS;     // may be empty for depth-only stages
+
+    // Preprocessor defines for both shaders.
+    std::vector<ShaderDefine> Defines;
+
+    // Rebuild the stage when its HLSL is edited, see StageHotReload. Turn off for stages used on
+    // other threads than the one that runs the frame, or used once (bakes): nothing would change.
+    bool HotReload = true;
 
     // Set on the command list by PipelineStage::Bind. The PSO's topology TYPE is derived from it,
     // so the two can't mismatch. Mesh::Draw still sets its own topology after Bind.
@@ -99,12 +107,12 @@ struct ComputeStageDesc
 {
     std::wstring Name;   // debug name for PIX / errors
 
-    // Either a compiled shader bytecode filename (PipelineStage::Create(dir, desc)) or bytecode
-    // compiled into a header, e.g. { g_GenerateMips_CS, sizeof(g_GenerateMips_CS) } (PipelineStage::Create(desc)).
-    std::wstring          CS;
-    D3D12_SHADER_BYTECODE CSBytecode = {};
+    // HLSL file and its preprocessor defines.
+    std::wstring              CS;
+    std::vector<ShaderDefine> Defines;
 
-    // Bytecode is used instead of a filename if CSBytecode.pShaderBytecode != nullptr. The filename is used to locate the shader reflection data, which is not embedded in the bytecode.
-    // Rn only used for framework compute stages that are compiled into the framework binary, e.g. GenerateMips called from CommandList::GenerateMips_UAV. 
+    // See GraphicsStageDesc.
+    bool HotReload = true;
+
     std::vector<D3D12_STATIC_SAMPLER_DESC> StaticSamplers;
 };

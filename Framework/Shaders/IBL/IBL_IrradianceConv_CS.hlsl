@@ -1,9 +1,9 @@
 #include "IBL_Helpers.hlsli"
 
-// b0 — 1 constant: uint OutputSize (= 32)
-// t0 — TextureCube<float4> SourceCubemap
-// u0 — RWTexture2DArray<float4> OutputIrradiance (array of 6 faces, mip 0)
-// s0 — LinearClamp static sampler
+// b0 â€” 1 constant: uint OutputSize (= 32)
+// t0 â€” TextureCube<float4> SourceCubemap
+// u0 â€” RWTexture2DArray<float4> OutputIrradiance (array of 6 faces, mip 0)
+// s0 â€” LinearClamp static sampler
 
 cbuffer IblIrradianceCB : register(b0)
 {
@@ -42,7 +42,7 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
     float3 irradiance = 0;
     float samples = 0;
 
-    // Riemann sum over the hemisphere  (~360×90 samples = 32 400, very fast as a one-time pass)
+    // Riemann sum over the hemisphere  (~360Ã—90 samples = 32 400, very fast as a one-time pass)
     float dPhi = TWO_PI / 360.0;
     float dTheta = HALF_PI / 90.0;
     
@@ -52,9 +52,9 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
     // cos(theta) * sin(theta) (the Jacobian of the spherical coordinates).
     // --
     // THETA: in local coordinates where ts.z is the axis from "south" of the patch to "north":
-    // Theta = 0 -> ts = (0,0,1) -> point at the pole (here aligned with N after we rewrite dir = … + ts.z * N).
-    // Theta = PI/2 -> cos(theta)=0, sin(theta)=1 -> ts = (cos Phi, sin Phi, 0) -> points on the equator (rim of the hemisphere), 90° from the pole.
-    // So Theta is not "latitude from equator"; it’s colatitude / polar angle from the pole N: from 0 at N out to PI/2 at the horizon of that hemisphere.
+    // Theta = 0 -> ts = (0,0,1) -> point at the pole (here aligned with N after we rewrite dir = â€¦ + ts.z * N).
+    // Theta = PI/2 -> cos(theta)=0, sin(theta)=1 -> ts = (cos Phi, sin Phi, 0) -> points on the equator (rim of the hemisphere), 90Â° from the pole.
+    // So Theta is not "latitude from equator"; itâ€™s colatitude / polar angle from the pole N: from 0 at N out to PI/2 at the horizon of that hemisphere.
     // --
     // In other words - Phi (0 to 2PI) is used represent the 2d rim around the sphere ts = (cos Phi, sin Phi, 0).
     // And Theta (0 to PI/2) represents the "Hight" cos(theta) of the unit sphere: 0 in the center of the sphere (cos pi/2), 1 peak point ON the sphere (cos 0).
@@ -104,7 +104,7 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
             //   Technically we can multiply irradiance by dTheta * dPhi after the loop, but instead of that we do: PI * irradiance / samples.
             //   So PI/samples is not literally the same as dTheta*dPhi for my grid:
             //     * dTheta  = (PI/2)/90, dPhi = 2PI/360  =>  dTheta * dPhi = PI^2 / 32400 
-            //     * samples = 360 × 90 = 32400           =>  PI/samples    = PI / 32400
+            //     * samples = 360 Ã— 90 = 32400           =>  PI/samples    = PI / 32400
             //   As a result:
             //     dTheta * dPhi = PI * (PI/samples)
 
@@ -138,7 +138,7 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
             // ------------------ When L=1 -------------------------
             // For constant white L=1, this normalization gives 1, not PI. 
             // Many tutorials store something closer to average incoming radiance (or absorb PI in the later albedo/PI BRDF).
-            // That's a convention issue when we hook up deferred lighting — not a bug in our understanding of the hemisphere.
+            // That's a convention issue when we hook up deferred lighting â€” not a bug in our understanding of the hemisphere.
             // --
             // So for constant white L=1 we kinda scale the the average INT INT {cos*sin}=<cos,sin>=PI by PI so that after dividing by AREA=PI^2,
             // we would get irradiance=1 for constant white light L.

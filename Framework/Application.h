@@ -6,6 +6,7 @@
 #include "Window.h"
 #include "CommandQueue.h"
 #include "DescriptorAllocation.h"
+#include "DeviceCaps.h"
 
 // D3D12 extension library.
 #include <Framework/3RD_Party/D3D/d3dx12.h>
@@ -50,7 +51,7 @@ public: // MAIN
 	void Flush();
 
 public: // DX12 HELPERs
-	ComPtr<ID3D12Device2>		  CreateDevice(ComPtr<IDXGIAdapter4> adapter);
+	ComPtr<ID3D12Device5>		  CreateDevice(ComPtr<IDXGIAdapter4> adapter);
 	void						  EnableDebugLayer();
 	ComPtr<IDXGIAdapter4>		  GetAdapter(bool useWarp);
 	
@@ -58,7 +59,8 @@ public: // DX12 HELPERs
 	void						  ReleaseStaleDescriptors(uint64_t finishedFrame);
 	ComPtr<ID3D12DescriptorHeap>  CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE type, UINT32 numDescriptors);
 
-	ComPtr<ID3D12Device2>		  GetDevice() { return m_d3d12Device; }
+	ComPtr<ID3D12Device5>		  GetDevice() { return m_d3d12Device; }
+	const DeviceCaps&			  GetDeviceCaps() const { return m_DeviceCaps; }
 	std::shared_ptr<CommandQueue> GetCommandQueue(D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT) const;
 	UINT						  GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE type) const;
 	// --
@@ -108,7 +110,8 @@ private:
 	HINSTANCE							 m_hInstance;
 
 	// DirectX 12 Objects
-	ComPtr<ID3D12Device2>				 m_d3d12Device			= nullptr;
+	ComPtr<ID3D12Device5>				 m_d3d12Device			= nullptr;
+	DeviceCaps							 m_DeviceCaps;
 
 	// DescriptorAllocators
 	std::unique_ptr<DescriptorAllocator> m_DescriptorAllocators[D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES];

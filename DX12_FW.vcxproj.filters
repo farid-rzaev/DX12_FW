@@ -19,6 +19,36 @@
     <ClCompile Include="Framework\Game.cpp">
       <Filter>Src</Filter>
     </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\DxcCompile.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\Shader.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\ShaderCache.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\ShaderCompiler.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\ShaderReflection.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\ShaderSources.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\ShaderCompiler\ShaderUtils.cpp">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\DeviceCaps.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\Debugging\FatalError.cpp">
+      <Filter>Src\Debugging</Filter>
+    </ClCompile>
+    <ClCompile Include="Framework\Debugging\FrameCapture.cpp">
+      <Filter>Src\Debugging</Filter>
+    </ClCompile>
     <ClCompile Include="Framework\Window.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -82,6 +112,9 @@
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui_widgets.cpp">
       <Filter>Src\3RD_Party\IMGUI</Filter>
     </ClCompile>
+    <ClCompile Include="Framework\3RD_Party\Helpers.cpp">
+      <Filter>Src\3RD_Party</Filter>
+    </ClCompile>
     <ClCompile Include="Framework\3RD_Party\Timer\HighResolutionClock.cpp">
       <Filter>Src\3RD_Party\Timer</Filter>
     </ClCompile>
@@ -103,6 +136,9 @@
     <ClCompile Include="Framework\Stages\PipelineStage.cpp">
       <Filter>Src\Stages</Filter>
     </ClCompile>
+    <ClCompile Include="Framework\Stages\StageHotReload.cpp">
+      <Filter>Src\Stages</Filter>
+    </ClCompile>
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Framework\Application.h">
@@ -122,6 +158,39 @@
     </ClInclude>
     <ClInclude Include="Framework\Game.h">
       <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\DxcCompile.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\Shader.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\ShaderCache.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\ShaderCompiler.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\ShaderData.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\ShaderReflection.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\ShaderSources.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\ShaderCompiler\ShaderUtils.h">
+      <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\DeviceCaps.h">
+      <Filter>Src</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\Debugging\FatalError.h">
+      <Filter>Src\Debugging</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\Debugging\FrameCapture.h">
+      <Filter>Src\Debugging</Filter>
     </ClInclude>
     <ClInclude Include="Framework\Window.h">
       <Filter>Src</Filter>
@@ -246,10 +315,19 @@
     <ClInclude Include="Framework\Stages\StageDesc.h">
       <Filter>Src\Stages</Filter>
     </ClInclude>
+    <ClInclude Include="Framework\Stages\StageHotReload.h">
+      <Filter>Src\Stages</Filter>
+    </ClInclude>
   </ItemGroup>
   <ItemGroup>
     <Filter Include="Src">
       <UniqueIdentifier>{7f6fc734-4921-4bb3-bf83-6e5791bb4234}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\ShaderCompiler">
+      <UniqueIdentifier>{6d0f5b0e-5c1b-4a35-9d0f-6f0f5b8f3c21}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Debugging">
+      <UniqueIdentifier>{cae3e1ca-7340-4e70-a1f8-2b10482017ef}</UniqueIdentifier>
     </Filter>
     <Filter Include="Src\Events">
       <UniqueIdentifier>{59b686c3-663d-4a9e-9de8-38511c769120}</UniqueIdentifier>

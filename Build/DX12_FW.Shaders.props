@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Imported by the framework and every Full_Framework sample.
+
+  HLSL is compiled at runtime by Framework/ShaderCompiler, not by the build. The files stay in the
+  projects as FxCompile items (so they show up in Visual Studio) and need no settings of their own.
+-->
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup Condition="Exists('$(MSBuildProjectDirectory)\Shaders')">
+    <!-- The project's Shaders folder, relative to the repo root: Samples/Full_Framework/<sample>/Shaders -->
+    <ShaderSourceDir>$([MSBuild]::MakeRelative('$(MSBuildThisFileDirectory)..\', '$(MSBuildProjectDirectory)\Shaders').Replace('\', '/'))</ShaderSourceDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <FxCompile>
+      <ExcludedFromBuild>true</ExcludedFromBuild>
+    </FxCompile>
+    <ClCompile Condition="'$(ShaderSourceDir)'!=''">
+      <PreprocessorDefinitions>SHADER_SOURCE_DIR=L"$(ShaderSourceDir)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+  </ItemDefinitionGroup>
+</Project>

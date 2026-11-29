@@ -6,17 +6,19 @@
 #include <Framework/Material/Resource.h>
 #include <Framework/Material/Texture.h>
 #include <Framework/Material/UploadBuffer.h>
+#include <Framework/ShaderCompiler/ShaderCompiler.h>
+#include <Framework/ShaderCompiler/ShaderReflection.h>
+#include <Framework/Stages/StageHotReload.h>
 #include <Framework/Stages/StageViews.h>
 
 #include <Framework/3RD_Party/Helpers.h>
 
-#include <d3dcompiler.h>
-#include <d3d12shader.h>
-
 #include <algorithm>
-#include <cctype>
 #include <cstring>
 #include <stdexcept>
+#include <string>
+
+#include <d3d12sdklayers.h>
 
 using Microsoft::WRL::ComPtr;
 
@@ -27,48 +29,6 @@ using Microsoft::WRL::ComPtr;
 namespace
 {
     using ReflectedResource = PipelineStage::ReflectedResource;
-
-    // Marks structured buffers whose element layout reflection couldn't provide.
-    const char* const kUnavailableLayout = "<unavailable-structured-layout>";
-
-    std::string Narrow(const std::wstring& s)
-    {
-        return std::string(s.begin(), s.end());
-    }
-
-    std::string ToLower(std::string s)
-    {
-        std::transform(s.begin(), s.end(), s.begin(),
-                       [](unsigned char c) { return (char)std::tolower(c); });
-        return s;
-    }
-
-    ComPtr<ID3DBlob> LoadShader(const std::wstring& shaderBytecodeDir, const std::wstring& fileName)
-    {
-        const std::wstring path = shaderBytecodeDir + L"\\" + fileName;
-
-        ComPtr<ID3DBlob> blob;
-        if (FAILED(D3DReadFileToBlob(path.c_str(), &blob)))
-        {
-            throw std::runtime_error("PipelineStage: failed to load shader bytecode '" + Narrow(path) + "'.");
-        }
-        return blob;
-    }
-
-    // One input-assembler input of the VS signature (system values excluded).
-    struct VertexInput
-    {
-        std::string                 SemanticName;   // copied - the reflection object owns the original
-        uint32_t                    SemanticIndex;
-        D3D_REGISTER_COMPONENT_TYPE ComponentType;
-        uint32_t                    ComponentCount;
-    };
-
-    struct ShaderReflectionInfo
-    {
-        std::vector<VertexInput> VertexInputs;
-        uint32_t                 ThreadGroupSize[3] = { 1, 1, 1 };
-    };
 
     struct FormatInfo
     {
@@ -137,17 +97,17 @@ namespace
     // The desc owns the vertex buffer layout; the VS signature only says what the shader reads.
     // Catches what D3D12 rejects with a bare E_INVALIDARG (missing semantic) and what it accepts
     // silently (too few components get filled with 0/1, float vs integer reinterpretation).
-    void ValidateInputLayout(const std::string& stageName, const std::vector<VertexInput>& vertexInputs,
+    void ValidateInputLayout(const std::string& stageName, const std::vector<ShaderReflection::VertexInput>& vertexInputs,
                              const std::vector<D3D12_INPUT_ELEMENT_DESC>& inputLayout)
     {
-        for (const VertexInput& input : vertexInputs)
+        for (const ShaderReflection::VertexInput& input : vertexInputs)
         {
             const std::string inputName = input.SemanticName + std::to_string(input.SemanticIndex);
 
             auto element = std::find_if(inputLayout.begin(), inputLayout.end(),
                 [&](const D3D12_INPUT_ELEMENT_DESC& e)
                 {
-                    return e.SemanticName && ToLower(e.SemanticName) == ToLower(input.SemanticName) &&
+                    return e.SemanticName && ToLowerAscii(e.SemanticName) == ToLowerAscii(input.SemanticName) &&
                            e.SemanticIndex == input.SemanticIndex;
                 });
 
@@ -177,139 +137,18 @@ namespace
         }
     }
 
-    // Recursive fingerprint of a reflected type (class, scalar type, dimensions, offset, members).
-    std::string TypeLayout(ID3D12ShaderReflectionType* type)
+    // Adds one shader's resources to the stage's. Resources are shared between shaders by NAME only.
+    // Different names on the same register (e.g. VS b0 + PS b0) stay separate, stage-visible bindings.
+    void AddResources(const ShaderReflection& reflection, D3D12_SHADER_VISIBILITY visibility,
+                      std::vector<ReflectedResource>& inOutResources)
     {
-        D3D12_SHADER_TYPE_DESC typeDesc = {};
-        ThrowIfFailed(type->GetDesc(&typeDesc));
-
-        std::string layout = std::to_string(typeDesc.Class)    + "," +
-                             std::to_string(typeDesc.Type)     + "," +
-                             std::to_string(typeDesc.Rows)     + "," +
-                             std::to_string(typeDesc.Columns)  + "," +
-                             std::to_string(typeDesc.Elements) + "," +
-                             std::to_string(typeDesc.Offset)   + "{";
-
-        for (UINT i = 0; i < typeDesc.Members; ++i)
+        for (const ShaderReflection::Resource& current : reflection.Resources)
         {
-            layout += std::string(type->GetMemberTypeName(i)) + TypeLayout(type->GetMemberTypeByIndex(i));
-        }
-
-        return layout + "}";
-    }
-
-    // Fingerprint of a cbuffer / structured buffer declaration. Used to check that a resource
-    // declared by both VS and PS under the same name really is the same declaration.
-    std::string DeclarationLayout(ID3D12ShaderReflection* reflection, const D3D12_SHADER_INPUT_BIND_DESC& bind)
-    {
-        std::string layout = std::to_string(bind.ReturnType) + ":" + std::to_string(bind.uFlags) + ":";
-
-        if (bind.Type == D3D_SIT_CBUFFER)
-        {
-            ID3D12ShaderReflectionConstantBuffer* constantBuffer = reflection->GetConstantBufferByName(bind.Name);
-
-            D3D12_SHADER_BUFFER_DESC bufferDesc = {};
-            ThrowIfFailed(constantBuffer->GetDesc(&bufferDesc), "PipelineStage: failed to reflect cbuffer layout.");
-
-            for (UINT i = 0; i < bufferDesc.Variables; ++i)
+            if (current.BindCount == 0)
             {
-                ID3D12ShaderReflectionVariable* variable = constantBuffer->GetVariableByIndex(i);
-
-                D3D12_SHADER_VARIABLE_DESC variableDesc = {};
-                ThrowIfFailed(variable->GetDesc(&variableDesc));
-
-                layout += std::string(variableDesc.Name)            + ":" +
-                          std::to_string(variableDesc.StartOffset) + ":" +
-                          std::to_string(variableDesc.Size)        + ":" +
-                          TypeLayout(variable->GetType());
-            }
-        }
-        else if (bind.Type == D3D_SIT_STRUCTURED || bind.Type == D3D_SIT_UAV_RWSTRUCTURED)
-        {
-            // Structured buffers are exposed as a constant buffer of the same name holding the element type.
-            ID3D12ShaderReflectionConstantBuffer* elementInfo = reflection->GetConstantBufferByName(bind.Name);
-
-            D3D12_SHADER_BUFFER_DESC bufferDesc = {};
-            if (SUCCEEDED(elementInfo->GetDesc(&bufferDesc)))
-            {
-                for (UINT i = 0; i < bufferDesc.Variables; ++i)
-                {
-                    layout += TypeLayout(elementInfo->GetVariableByIndex(i)->GetType());
-                }
-            }
-            else
-            {
-                layout += kUnavailableLayout;
-            }
-        }
-
-        return layout;
-    }
-
-    // D3DReflect handles SM 5.x bytecode (FXC). SM 6.x (DXC) needs IDxcUtils::CreateReflection here.
-    ShaderReflectionInfo ReflectShader(ID3DBlob* blob,
-                                       D3D12_SHADER_VISIBILITY visibility,
-                                       std::vector<ReflectedResource>& inOutResources)
-    {
-        ComPtr<ID3D12ShaderReflection> reflection;
-        ThrowIfFailed(D3DReflect(blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&reflection)));
-
-        D3D12_SHADER_DESC shaderDesc = {};
-        ThrowIfFailed(reflection->GetDesc(&shaderDesc));
-
-        ShaderReflectionInfo info;
-
-        for (UINT i = 0; i < shaderDesc.InputParameters; ++i)
-        {
-            D3D12_SIGNATURE_PARAMETER_DESC signatureDesc = {};
-            ThrowIfFailed(reflection->GetInputParameterDesc(i, &signatureDesc));
-
-            // System values (SV_VertexID, ...) don't come from the input assembler.
-            if (signatureDesc.SystemValueType == D3D_NAME_UNDEFINED)
-            {
-                // Mask covers the declared components (xyz for a float3), always starting at x.
-                uint32_t componentCount = 0;
-                for (BYTE mask = signatureDesc.Mask; mask; mask >>= 1)
-                {
-                    ++componentCount;
-                }
-
-                info.VertexInputs.push_back({ signatureDesc.SemanticName, signatureDesc.SemanticIndex,
-                                              signatureDesc.ComponentType, componentCount });
-            }
-        }
-
-        reflection->GetThreadGroupSize(&info.ThreadGroupSize[0], &info.ThreadGroupSize[1], &info.ThreadGroupSize[2]);
-
-        for (UINT i = 0; i < shaderDesc.BoundResources; ++i)
-        {
-            D3D12_SHADER_INPUT_BIND_DESC bind = {};
-            ThrowIfFailed(reflection->GetResourceBindingDesc(i, &bind));
-
-            if (bind.BindCount == 0)
-            {
-                throw std::runtime_error(std::string("PipelineStage: unbounded resource array '") + bind.Name + "' is not supported.");
+                throw std::runtime_error("PipelineStage: unbounded resource array '" + current.Name + "' is not supported.");
             }
 
-            uint32_t byteSize = 0;
-            if (bind.Type == D3D_SIT_CBUFFER)
-            {
-                D3D12_SHADER_BUFFER_DESC bufferDesc = {};
-                ThrowIfFailed(reflection->GetConstantBufferByName(bind.Name)->GetDesc(&bufferDesc),
-                              "PipelineStage: failed to reflect cbuffer layout.");
-                byteSize = bufferDesc.Size;
-            }
-            else if (bind.Type == D3D_SIT_STRUCTURED || bind.Type == D3D_SIT_UAV_RWSTRUCTURED)
-            {
-                byteSize = bind.NumSamples;   // holds the stride for structured buffers
-            }
-
-            const ReflectedResource current = { bind.Name, bind.Type, bind.Dimension,
-                                                bind.BindPoint, bind.BindCount, bind.Space,
-                                                byteSize, visibility, DeclarationLayout(reflection.Get(), bind) };
-
-            // Resources are shared between stages by NAME only. Different names on the same
-            // register (e.g. VS b0 + PS b0) stay separate, stage-visible bindings.
             auto existing = std::find_if(inOutResources.begin(), inOutResources.end(),
                 [&](const ReflectedResource& resource)
                 {
@@ -318,7 +157,7 @@ namespace
 
             if (existing == inOutResources.end())
             {
-                inOutResources.push_back(current);
+                inOutResources.push_back({ current, visibility });
                 continue;
             }
 
@@ -334,26 +173,23 @@ namespace
                 throw std::runtime_error("PipelineStage: incompatible shared declaration '" + current.Name + "'.");
             }
 
-            if (current.Layout.find(kUnavailableLayout) != std::string::npos)
+            if (!current.IsLayoutComplete)
             {
                 throw std::runtime_error("PipelineStage: cannot validate shared structured buffer layout '" + current.Name + "'.");
             }
 
             existing->Visibility = D3D12_SHADER_VISIBILITY_ALL;
         }
-
-        return info;
     }
 
     D3D12_STATIC_SAMPLER_DESC SamplerFromName(const ReflectedResource& resource)
     {
-        const std::string lowerName = ToLower(resource.Name);
+        const std::string lowerName = ToLowerAscii(resource.Name);
 
         const bool isPoint  = lowerName == "pointclampsampler"  || lowerName == "pointwrapsampler";
         const bool isLinear = lowerName == "linearclampsampler" || lowerName == "linearwrapsampler";
         const bool isWrap   = lowerName == "pointwrapsampler"   || lowerName == "linearwrapsampler";
-
-        if ((!isPoint && !isLinear) || resource.BindCount != 1)
+        if ((!isPoint && !isLinear) || resource.BindCount != 1 || resource.IsComparisonSampler)
         {
             throw std::runtime_error("PipelineStage: declare an explicit static sampler for '" + resource.Name + "'.");
         }
@@ -368,17 +204,6 @@ namespace
         sampler.RegisterSpace    = resource.Space;
         sampler.ShaderVisibility = resource.Visibility;
         return sampler;
-    }
-
-    D3D_ROOT_SIGNATURE_VERSION HighestRootSignatureVersion(ID3D12Device* device)
-    {
-        D3D12_FEATURE_DATA_ROOT_SIGNATURE featureData = {};
-        featureData.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_1;
-        if (FAILED(device->CheckFeatureSupport(D3D12_FEATURE_ROOT_SIGNATURE, &featureData, sizeof(featureData))))
-        {
-            featureData.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_0;
-        }
-        return featureData.HighestVersion;
     }
 
     D3D12_RESOURCE_STATES SRVState(bool isCompute, D3D12_SHADER_VISIBILITY visibility)
@@ -412,44 +237,309 @@ namespace
             throw std::runtime_error("PipelineStage: unsupported primitive topology " + std::to_string((int)topology) + ".");
         }
     }
+
+    std::vector<ShaderDesc> ShadersOf(const GraphicsStageDesc& desc)
+    {
+        ThrowIfFailed(!desc.VS.empty(), "PipelineStage: graphics stage requires a VS.");
+
+        std::vector<ShaderDesc> shaders = { { desc.VS, ShaderType::Vertex, desc.Defines } };
+        if (!desc.PS.empty())
+        {
+            shaders.push_back({ desc.PS, ShaderType::Pixel, desc.Defines });
+        }
+        return shaders;
+    }
+
+    std::vector<ShaderDesc> ShadersOf(const ComputeStageDesc& desc)
+    {
+        ThrowIfFailed(!desc.CS.empty(), "PipelineStage: compute stage requires a CS.");
+
+        return { { desc.CS, ShaderType::Compute, desc.Defines } };
+    }
+
+    void Append(const ShaderSources& sources, ShaderSources& inOutSources)
+    {
+        inOutSources.Files.insert(inOutSources.Files.end(), sources.Files.begin(), sources.Files.end());
+        inOutSources.MissingPaths.insert(inOutSources.MissingPaths.end(), sources.MissingPaths.begin(), sources.MissingPaths.end());
+    }
+
+    // Debug builds break on every D3D12 warning or error, which ends a process without a debugger.
+    // While rebuilding a pipeline from an edited shader (say, a PS input the VS doesn't write) they are
+    // expected, so they are collected instead. Finds nothing without the debug layer.
+    class D3D12MessageCollector
+    {
+    public:
+        D3D12MessageCollector()
+        {
+            if (FAILED(Application::Get().GetDevice().As(&m_InfoQueue)))
+            {
+                return;
+            }
+
+            for (size_t i = 0; i < std::size(kSeverities); ++i)
+            {
+                m_WasBreaking[i] = m_InfoQueue->GetBreakOnSeverity(kSeverities[i]);
+                m_InfoQueue->SetBreakOnSeverity(kSeverities[i], FALSE);
+            }
+            m_InfoQueue->ClearStoredMessages();   // they are in the Output window already
+        }
+
+        ~D3D12MessageCollector()
+        {
+            for (size_t i = 0; m_InfoQueue && i < std::size(kSeverities); ++i)
+            {
+                m_InfoQueue->SetBreakOnSeverity(kSeverities[i], m_WasBreaking[i]);
+            }
+        }
+
+        D3D12MessageCollector(const D3D12MessageCollector&)            = delete;
+        D3D12MessageCollector& operator=(const D3D12MessageCollector&) = delete;
+
+        std::string GetMessages() const
+        {
+            std::string text;
+
+            const UINT64 numMessages = m_InfoQueue ? m_InfoQueue->GetNumStoredMessages() : 0;
+            for (UINT64 i = 0; i < numMessages; ++i)
+            {
+                SIZE_T size = 0;
+                if (FAILED(m_InfoQueue->GetMessage(i, nullptr, &size)))
+                {
+                    continue;
+                }
+
+                std::vector<char> storage(size);
+                D3D12_MESSAGE*    message = reinterpret_cast<D3D12_MESSAGE*>(storage.data());
+                if (FAILED(m_InfoQueue->GetMessage(i, message, &size)))
+                {
+                    continue;
+                }
+
+                // The queue belongs to the device: a message about anything else isn't ours.
+                const bool isOurs = message->Category == D3D12_MESSAGE_CATEGORY_STATE_CREATION || message->Category == D3D12_MESSAGE_CATEGORY_SHADER;
+                if (isOurs && message->Severity <= D3D12_MESSAGE_SEVERITY_WARNING)
+                {
+                    text += std::string(message->pDescription) + "\n";
+                }
+            }
+
+            return text;
+        }
+
+    private:
+        static constexpr D3D12_MESSAGE_SEVERITY kSeverities[] = { D3D12_MESSAGE_SEVERITY_ERROR, D3D12_MESSAGE_SEVERITY_WARNING };
+
+        ComPtr<ID3D12InfoQueue> m_InfoQueue;
+        BOOL                    m_WasBreaking[std::size(kSeverities)] = {};
+    };
 }
 
 // =====================================================================================
 //									   PipelineStage 
 // =====================================================================================
 
-void PipelineStage::Create(const std::wstring& shaderBytecodeDir, const GraphicsStageDesc& desc)
+PipelineStage::~PipelineStage()
 {
-    // A failed rebuild must not leave the old PSO paired with new slot metadata.
-    m_PipelineState.Reset();
-    m_Name      = desc.Name;
+    StageHotReload::Get().Remove(this);
+}
+
+void PipelineStage::Create(const GraphicsStageDesc& desc)
+{
+    CreateFrom(desc);
+
     m_IsCompute = false;
     m_Topology  = desc.Topology;
+}
 
-    ThrowIfFailed(!desc.VS.empty(), "PipelineStage: graphics stage requires a VS.");
+void PipelineStage::Create(const ComputeStageDesc& desc)
+{
+    CreateFrom(desc);
+
+    m_IsCompute = true;
+}
+
+template<typename Desc>
+void PipelineStage::CreateFrom(const Desc& desc)
+{
+    if (m_Pipeline)
+    {
+        throw std::runtime_error("PipelineStage '" + ToUtf8(m_Name) + "': Create was called twice.");
+    }
+
+    std::vector<Shader> shaders;
+    ShaderSources       sources;
+    for (const ShaderDesc& shaderDesc : ShadersOf(desc))
+    {
+        shaders.push_back(ShaderCompiler::Get().Compile(shaderDesc));
+        Append(shaders.back().GetSources(), sources);
+    }
+
+    std::unique_ptr<Pipeline> pipeline = BuildPipeline(desc, shaders);
+
+    m_Name      = desc.Name;
+    m_Desc      = desc;
+    m_Interface = pipeline->Resources;
+    m_Sources   = std::move(sources);
+
+    if (desc.HotReload)
+    {
+        StageHotReload::Get().Add(this);
+    }
+
+    m_Pipeline = std::move(pipeline);
+}
+
+const RootSignature& PipelineStage::GetRootSignature() const
+{
+    ThrowIfFailed(m_Pipeline != nullptr, "PipelineStage: used before Create.");
+    return m_Pipeline->Signature;
+}
+
+std::string PipelineStage::Reload()
+{
+    std::string error;
+    try
+    {
+        if (const auto* graphicsDesc = std::get_if<GraphicsStageDesc>(&m_Desc))
+        {
+            error = ReloadFrom(*graphicsDesc);
+        }
+        else if (const auto* computeDesc = std::get_if<ComputeStageDesc>(&m_Desc))
+        {
+            error = ReloadFrom(*computeDesc);
+        }
+    }
+    catch (const std::exception& exception)
+    {
+        error = *exception.what() ? exception.what() : "unknown error";
+    }
+
+    LogMessage(error.empty() ? "[Shader] reloaded stage '" + ToUtf8(m_Name) + "'\n"
+                             : "[Shader] can't reload stage '" + ToUtf8(m_Name) + "': " + error + "\n");
+    return error;
+}
+
+template<typename Desc>
+std::string PipelineStage::ReloadFrom(const Desc& desc)
+{
+    std::vector<Shader> shaders;
+    ShaderSources       sources;
+    std::string         errors;
+    for (const ShaderDesc& shaderDesc : ShadersOf(desc))
+    {
+        ShaderCompileResult result = ShaderCompiler::Get().TryCompile(shaderDesc);
+
+        Append(result.Sources, sources);
+        shaders.push_back(result.Shader);
+        if (!result.Shader.IsValid())
+        {
+            errors += result.Messages;
+        }
+    }
+
+    // Of this attempt, whatever comes of it: the same files would only fail the same way again.
+    m_Sources = std::move(sources);
+
+    if (!errors.empty())
+    {
+        return errors;
+    }
+
+    std::unique_ptr<Pipeline> pipeline;
+    {
+        D3D12MessageCollector collector;
+        try
+        {
+            pipeline = BuildPipeline(desc, shaders);
+        }
+        catch (const std::exception& exception)
+        {
+            return std::string(exception.what()) + "\n" + collector.GetMessages();
+        }
+
+        // A warning here is one that would have stopped Create in a debug build.
+        const std::string messages = collector.GetMessages();
+        if (!messages.empty())
+        {
+            return messages;
+        }
+    }
+
+    const std::string change = FindInterfaceChange(pipeline->Resources);
+    if (!change.empty())
+    {
+        return change;
+    }
+
+    // Command lists in flight keep the old PSO and root signature alive.
+    m_Pipeline = std::move(pipeline);
+    return {};
+}
+
+std::string PipelineStage::FindInterfaceChange(const std::vector<ReflectedResource>& newResources) const
+{
+    std::string changes;
+
+    for (const ReflectedResource& resource : newResources)
+    {
+        // Static samplers are part of the pipeline, the C++ code doesn't bind them.
+        if (resource.Type == D3D_SIT_SAMPLER)
+        {
+            continue;
+        }
+
+        auto known = std::find_if(m_Interface.begin(), m_Interface.end(),
+            [&](const ReflectedResource& other) { return other.Name == resource.Name; });
+
+        if (known == m_Interface.end())
+        {
+            changes += "'" + resource.Name + "' is new. Restart to use it.\n";
+            continue;
+        }
+
+        // Not comparable (an array of StructuredBuffers): reordered members of the same total size go unnoticed.
+        const bool isLayoutComparable = known->IsLayoutComplete && resource.IsLayoutComplete;
+        const bool isSameInterface    = known->Type      == resource.Type      &&
+                                        known->Dimension == resource.Dimension &&
+                                        known->BindCount == resource.BindCount &&
+                                        known->ByteSize  == resource.ByteSize  &&
+                                        (!isLayoutComparable || known->Layout == resource.Layout);
+        if (!isSameInterface)
+        {
+            changes += "The declaration of '" + resource.Name + "' changed. Restart to use it.\n";
+        }
+    }
+
+    return changes;
+}
+
+std::unique_ptr<PipelineStage::Pipeline> PipelineStage::BuildPipeline(const GraphicsStageDesc& desc, const std::vector<Shader>& shaders)
+{
+    const Shader vs = shaders.at(0);
+    const Shader ps = shaders.size() > 1 ? shaders[1] : Shader();
+
     const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType = TopologyTypeFor(desc.Topology);
     ThrowIfFailed(desc.PS.empty() || !desc.RTVFormats.empty(),
                   "PipelineStage: RTVFormats are empty - call GraphicsStageDesc::SetOutputs or set them explicitly.");
     ThrowIfFailed(desc.RTVFormats.size() <= D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, "PipelineStage: too many RTVFormats.");
 
-    ComPtr<ID3DBlob> vs = LoadShader(shaderBytecodeDir, desc.VS);
-    ComPtr<ID3DBlob> ps = desc.PS.empty() ? nullptr : LoadShader(shaderBytecodeDir, desc.PS);
+    auto pipeline = std::make_unique<Pipeline>();
 
-    std::vector<ReflectedResource> resources;
-    const ShaderReflectionInfo vsInfo = ReflectShader(vs.Get(), D3D12_SHADER_VISIBILITY_VERTEX, resources);
-    if (ps)
+    AddResources(vs.GetReflection(), D3D12_SHADER_VISIBILITY_VERTEX, pipeline->Resources);
+    if (ps.IsValid())
     {
-        ReflectShader(ps.Get(), D3D12_SHADER_VISIBILITY_PIXEL, resources);
+        AddResources(ps.GetReflection(), D3D12_SHADER_VISIBILITY_PIXEL, pipeline->Resources);
     }
 
-    const bool hasInputLayout = !desc.InputLayout.empty();
-    if (!vsInfo.VertexInputs.empty() && !hasInputLayout)
+    const auto& vertexInputs   = vs.GetReflection().VertexInputs;
+    const bool  hasInputLayout = !desc.InputLayout.empty();
+    if (!vertexInputs.empty() && !hasInputLayout)
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) +
+        throw std::runtime_error("PipelineStage '" + ToUtf8(desc.Name) +
                                  "': VS has vertex inputs but the desc has no InputLayout (use GraphicsStageDesc::SetInputLayout).");
     }
-    ValidateInputLayout(Narrow(m_Name), vsInfo.VertexInputs, desc.InputLayout);
-    m_HasVertexInputs = !vsInfo.VertexInputs.empty();
+    ValidateInputLayout(ToUtf8(desc.Name), vertexInputs, desc.InputLayout);
+    pipeline->HasVertexInputs = !vertexInputs.empty();
 
     D3D12_ROOT_SIGNATURE_FLAGS rootSignatureFlags = D3D12_ROOT_SIGNATURE_FLAG_DENY_HULL_SHADER_ROOT_ACCESS |
                                                     D3D12_ROOT_SIGNATURE_FLAG_DENY_DOMAIN_SHADER_ROOT_ACCESS |
@@ -459,7 +549,7 @@ void PipelineStage::Create(const std::wstring& shaderBytecodeDir, const Graphics
         rootSignatureFlags |= D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
     }
 
-    BuildRootSignature(resources, desc.StaticSamplers, rootSignatureFlags);
+    BuildRootSignature(desc.Name, desc.StaticSamplers, rootSignatureFlags, *pipeline);
 
     struct PipelineStateStream
     {
@@ -488,11 +578,11 @@ void PipelineStage::Create(const std::wstring& shaderBytecodeDir, const Graphics
         rtvFormats.RTFormats[i] = desc.RTVFormats[i];
     }
 
-    stream.pRootSignature        = m_RootSignature.GetRootSignature().Get();
+    stream.pRootSignature        = pipeline->Signature.GetRootSignature().Get();
     stream.InputLayout           = { hasInputLayout ? desc.InputLayout.data() : nullptr, (UINT)desc.InputLayout.size() };
     stream.PrimitiveTopologyType = topologyType;
-    stream.VS                    = CD3DX12_SHADER_BYTECODE(vs.Get());
-    stream.PS                    = ps ? CD3DX12_SHADER_BYTECODE(ps.Get()) : CD3DX12_SHADER_BYTECODE(nullptr, 0);
+    stream.VS                    = CD3DX12_SHADER_BYTECODE(vs.GetBytecode());
+    stream.PS                    = CD3DX12_SHADER_BYTECODE(ps.GetBytecode());
     stream.Samples               = desc.Samples;
     stream.Blend                 = desc.Blend;
     stream.Rasterizer            = desc.Rasterizer;
@@ -503,43 +593,23 @@ void PipelineStage::Create(const std::wstring& shaderBytecodeDir, const Graphics
     auto device = Application::Get().GetDevice();
 
     D3D12_PIPELINE_STATE_STREAM_DESC streamDesc = { sizeof(PipelineStateStream), &stream };
-    ThrowIfFailed(device->CreatePipelineState(&streamDesc, IID_PPV_ARGS(&m_PipelineState)));
-    m_PipelineState->SetName(m_Name.c_str());
+    ThrowIfFailed(device->CreatePipelineState(&streamDesc, IID_PPV_ARGS(&pipeline->State)),
+                  "PipelineStage: CreatePipelineState failed (the D3D12 debug layer says why).");
+    pipeline->State->SetName(desc.Name.c_str());
+
+    return pipeline;
 }
 
-void PipelineStage::Create(const std::wstring& shaderBytecodeDir, const ComputeStageDesc& desc)
+std::unique_ptr<PipelineStage::Pipeline> PipelineStage::BuildPipeline(const ComputeStageDesc& desc, const std::vector<Shader>& shaders)
 {
-    ThrowIfFailed(!desc.CS.empty(), "PipelineStage: compute stage requires a CS bytecode filename.");
+    const Shader cs = shaders.at(0);
 
-    CreateCompute(desc, LoadShader(shaderBytecodeDir, desc.CS).Get());
-}
+    auto pipeline = std::make_unique<Pipeline>();
 
-void PipelineStage::Create(const ComputeStageDesc& desc)
-{
-    ThrowIfFailed(desc.CSBytecode.pShaderBytecode && desc.CSBytecode.BytecodeLength,
-                  "PipelineStage: compute stage requires CSBytecode.");
+    AddResources(cs.GetReflection(), D3D12_SHADER_VISIBILITY_ALL, pipeline->Resources);
+    std::copy(std::begin(cs.GetReflection().ThreadGroupSize), std::end(cs.GetReflection().ThreadGroupSize), pipeline->ThreadGroupSize);
 
-    // Reflection and PSO creation take a blob; copy the header array into one.
-    ComPtr<ID3DBlob> cs;
-    ThrowIfFailed(D3DCreateBlob(desc.CSBytecode.BytecodeLength, &cs));
-    memcpy(cs->GetBufferPointer(), desc.CSBytecode.pShaderBytecode, desc.CSBytecode.BytecodeLength);
-
-    CreateCompute(desc, cs.Get());
-}
-
-void PipelineStage::CreateCompute(const ComputeStageDesc& desc, ID3DBlob* cs)
-{
-    // A failed rebuild must not leave the old PSO paired with new slot metadata.
-    m_PipelineState.Reset();
-    m_Name      = desc.Name;
-    m_IsCompute       = true;
-    m_HasVertexInputs = false;
-
-    std::vector<ReflectedResource> resources;
-    const ShaderReflectionInfo csInfo = ReflectShader(cs, D3D12_SHADER_VISIBILITY_ALL, resources);
-    std::copy(std::begin(csInfo.ThreadGroupSize), std::end(csInfo.ThreadGroupSize), m_ThreadGroupSize);
-
-    BuildRootSignature(resources, desc.StaticSamplers, D3D12_ROOT_SIGNATURE_FLAG_NONE);
+    BuildRootSignature(desc.Name, desc.StaticSamplers, D3D12_ROOT_SIGNATURE_FLAG_NONE, *pipeline);
 
     struct PipelineStateStream
     {
@@ -547,32 +617,31 @@ void PipelineStage::CreateCompute(const ComputeStageDesc& desc, ID3DBlob* cs)
         CD3DX12_PIPELINE_STATE_STREAM_CS             CS;
     } stream;
 
-    stream.pRootSignature = m_RootSignature.GetRootSignature().Get();
-    stream.CS             = CD3DX12_SHADER_BYTECODE(cs);
+    stream.pRootSignature = pipeline->Signature.GetRootSignature().Get();
+    stream.CS             = CD3DX12_SHADER_BYTECODE(cs.GetBytecode());
 
     auto device = Application::Get().GetDevice();
 
     D3D12_PIPELINE_STATE_STREAM_DESC streamDesc = { sizeof(PipelineStateStream), &stream };
-    ThrowIfFailed(device->CreatePipelineState(&streamDesc, IID_PPV_ARGS(&m_PipelineState)));
-    m_PipelineState->SetName(m_Name.c_str());
+    ThrowIfFailed(device->CreatePipelineState(&streamDesc, IID_PPV_ARGS(&pipeline->State)),
+                  "PipelineStage: CreatePipelineState failed (the D3D12 debug layer says why).");
+    pipeline->State->SetName(desc.Name.c_str());
+
+    return pipeline;
 }
 
-void PipelineStage::BuildRootSignature(const std::vector<ReflectedResource>& resources,
-                                       const std::vector<D3D12_STATIC_SAMPLER_DESC>& explicitSamplers,
-                                       D3D12_ROOT_SIGNATURE_FLAGS flags)
+void PipelineStage::BuildRootSignature(const std::wstring& name, const std::vector<D3D12_STATIC_SAMPLER_DESC>& explicitSamplers,
+                                       D3D12_ROOT_SIGNATURE_FLAGS flags, Pipeline& pipeline)
 {
-    m_Slots.clear();
-    m_BindingDescs.clear();
-
     std::vector<CD3DX12_ROOT_PARAMETER1>   rootParameters;
     std::vector<CD3DX12_DESCRIPTOR_RANGE1> ranges;
     std::vector<D3D12_STATIC_SAMPLER_DESC> staticSamplers;
     uint32_t                               rootCostDwords = 0;
 
     // Root parameters keep pointers into this vector - it must never reallocate.
-    ranges.reserve(resources.size());
+    ranges.reserve(pipeline.Resources.size());
 
-    for (const ReflectedResource& resource : resources)
+    for (const ReflectedResource& resource : pipeline.Resources)
     {
         // Samplers -> static samplers (explicit desc by register/space/visibility, otherwise a named preset).
         if (resource.Type == D3D_SIT_SAMPLER)
@@ -622,12 +691,14 @@ void PipelineStage::BuildRootSignature(const std::vector<ReflectedResource>& res
         }
 
         const Slot slot = { kind, (uint32_t)rootParameters.size(), resource.BindCount, resource.ByteSize,
-                            resource.Dimension, resource.Visibility, (uint32_t)m_BindingDescs.size() };
-        m_Slots.emplace_back(resource.Name, slot);
+                            resource.Dimension, resource.Visibility, (uint32_t)pipeline.BindingDescs.size() };
+        pipeline.Slots.emplace_back(resource.Name, slot);
 
+        // BindCount > 1 is a contiguous array of descriptors in the table, but each element is a separate binding for the stage.
+        // Example: Texture2D Cascades[4] : register(t0);  => BindCount = 4
         for (UINT i = 0; i < resource.BindCount; ++i)
         {
-            m_BindingDescs.push_back({ resource.Name, i });
+            pipeline.BindingDescs.push_back({ resource.Name, i });
         }
 
         CD3DX12_ROOT_PARAMETER1 rootParameter;
@@ -658,50 +729,43 @@ void PipelineStage::BuildRootSignature(const std::vector<ReflectedResource>& res
     // 64 DWORDs is the D3D12 limit; DynamicDescriptorHeap tracks tables in a 32-bit root-index mask.
     if (rootCostDwords > 64 || rootParameters.size() > 32)
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) + "': root signature exceeds D3D12/framework limits.");
+        throw std::runtime_error("PipelineStage '" + ToUtf8(name) + "': root signature exceeds D3D12/framework limits.");
     }
 
     CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC rootSignatureDescription;
     rootSignatureDescription.Init_1_1((UINT)rootParameters.size(), rootParameters.data(),
                                       (UINT)staticSamplers.size(), staticSamplers.data(), flags);
 
-    auto device = Application::Get().GetDevice();
-
     // SetRootSignatureDesc deep-copies parameters, ranges and samplers.
-    m_RootSignature.SetRootSignatureDesc(rootSignatureDescription.Desc_1_1, HighestRootSignatureVersion(device.Get()));
-    m_RootSignature.GetRootSignature()->SetName(m_Name.c_str());
+    pipeline.Signature.SetRootSignatureDesc(rootSignatureDescription.Desc_1_1, Application::Get().GetDeviceCaps().RootSignatureVersion);
+    pipeline.Signature.GetRootSignature()->SetName(name.c_str());
 }
 
 void PipelineStage::Bind(CommandList& commandList) const
 {
-    ThrowIfFailed((bool)m_PipelineState, "PipelineStage: Create must be called before Bind.");
+    ThrowIfFailed((bool)m_Pipeline, "PipelineStage: Create must be called before Bind.");
 
     const D3D12_COMMAND_LIST_TYPE commandListType = commandList.GetCommandListType();
     if (commandListType == D3D12_COMMAND_LIST_TYPE_COPY ||
         (!m_IsCompute && commandListType != D3D12_COMMAND_LIST_TYPE_DIRECT))
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) + "': incompatible command list type.");
+        throw std::runtime_error("PipelineStage '" + ToUtf8(m_Name) + "': incompatible command list type.");
     }
 
-    commandList.SetPipelineState(m_PipelineState);
+    commandList.SetPipelineState(m_Pipeline->State);
     if (m_IsCompute)
     {
-        commandList.SetComputeRootSignature(m_RootSignature);
+        commandList.SetComputeRootSignature(m_Pipeline->Signature);
     }
     else
     {
-        commandList.SetGraphicsRootSignature(m_RootSignature);
+        commandList.SetGraphicsRootSignature(m_Pipeline->Signature);
         commandList.SetPrimitiveTopology(m_Topology);
     }
 
-    // Set*RootSignature skips parsing when the root signature didn't change. Re-parse anyway, so
-    // descriptors staged by a previous Bind of this stage can't satisfy this one.
-    for (auto& dynamicDescriptorHeap : commandList.m_DynamicDescriptorHeap)
-    {
-        dynamicDescriptorHeap->ParseRootSignature(m_RootSignature);
-    }
-
-    commandList.StartStage(this, m_IsCompute, m_BindingDescs);
+    // No re-parse of an unchanged root signature is needed: StartStage clears every binding, so
+    // each descriptor of every table is staged again before the next Draw/Dispatch.
+    commandList.StartStage(this, m_IsCompute, m_Pipeline->BindingDescs);
 }
 
 bool PipelineStage::HasBinding(const char* name) const
@@ -711,7 +775,7 @@ bool PipelineStage::HasBinding(const char* name) const
 
 const PipelineStage::Slot* PipelineStage::LookupSlot(const char* name) const
 {
-    for (const auto& entry : m_Slots)
+    for (const auto& entry : m_Pipeline->Slots)
     {
         if (strcmp(entry.first.c_str(), name) == 0)
         {
@@ -727,13 +791,20 @@ const PipelineStage::Slot* PipelineStage::FindSlot(const char* name, SlotKind ex
     const Slot* slot = LookupSlot(name);
     if (!slot)
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) + "': unknown binding '" + name +
+        const bool isRemoved = std::any_of(m_Interface.begin(), m_Interface.end(),
+            [&](const ReflectedResource& resource) { return resource.Name == name; });
+        if (isRemoved)
+        {
+            return nullptr;
+        }
+
+        throw std::runtime_error("PipelineStage '" + ToUtf8(m_Name) + "': unknown binding '" + name +
                                  "'. Use TrySet* for resources the shader may not declare.");
     }
 
     if (slot->Kind != expected)
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) + "': wrong Set* call for '" + name + "'.");
+        throw std::runtime_error("PipelineStage '" + ToUtf8(m_Name) + "': wrong Set* call for '" + name + "'.");
     }
 
     return slot;
@@ -743,14 +814,19 @@ void PipelineStage::RequireActive(const CommandList& commandList) const
 {
     if (commandList.m_ActiveStage != this)
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) + "': Bind this stage before setting resources.");
+        throw std::runtime_error("PipelineStage '" + ToUtf8(m_Name) + "': Bind this stage before setting resources.");
     }
 }
 
 void PipelineStage::SetCBImpl(CommandList& commandList, const char* name, size_t sizeInBytes, const void* data) const
 {
     RequireActive(commandList);
-    const Slot& slot = *FindSlot(name, SlotKind::RootCBV);
+    const Slot* foundSlot = FindSlot(name, SlotKind::RootCBV);
+    if (!foundSlot)
+    {
+        return;
+    }
+    const Slot& slot = *foundSlot;
 
     if (sizeInBytes != slot.ByteSize)
     {
@@ -774,7 +850,12 @@ void PipelineStage::SetSRV(CommandList& commandList, const char* name, const Res
                            const D3D12_SHADER_RESOURCE_VIEW_DESC* srvDesc, uint32_t arrayIndex) const
 {
     RequireActive(commandList);
-    const Slot& slot = *FindSlot(name, SlotKind::TableSRV);
+    const Slot* foundSlot = FindSlot(name, SlotKind::TableSRV);
+    if (!foundSlot)
+    {
+        return;
+    }
+    const Slot& slot = *foundSlot;
 
     if (arrayIndex >= slot.ArraySize || !resource.IsValid())
     {
@@ -838,7 +919,12 @@ void PipelineStage::SetUAV(CommandList& commandList, const char* name, const Res
                            const D3D12_UNORDERED_ACCESS_VIEW_DESC* uavDesc, uint32_t arrayIndex) const
 {
     RequireActive(commandList);
-    const Slot& slot = *FindSlot(name, SlotKind::TableUAV);
+    const Slot* foundSlot = FindSlot(name, SlotKind::TableUAV);
+    if (!foundSlot)
+    {
+        return;
+    }
+    const Slot& slot = *foundSlot;
 
     if (arrayIndex >= slot.ArraySize || !resource.IsValid())
     {
@@ -902,7 +988,12 @@ bool PipelineStage::TrySetUAV(CommandList& commandList, const char* name, const 
 void PipelineStage::SetNullUAV(CommandList& commandList, const char* name, uint32_t arrayIndex) const
 {
     RequireActive(commandList);
-    const Slot& slot = *FindSlot(name, SlotKind::TableUAV);
+    const Slot* foundSlot = FindSlot(name, SlotKind::TableUAV);
+    if (!foundSlot)
+    {
+        return;
+    }
+    const Slot& slot = *foundSlot;
 
     if (arrayIndex >= slot.ArraySize)
     {
@@ -940,7 +1031,12 @@ void PipelineStage::UploadAndSetSRVImpl(CommandList& commandList, const char* na
                                         size_t numElements, size_t elementSize, const void* data) const
 {
     RequireActive(commandList);
-    const Slot& slot = *FindSlot(name, SlotKind::TableSRV);
+    const Slot* foundSlot = FindSlot(name, SlotKind::TableSRV);
+    if (!foundSlot)
+    {
+        return;
+    }
+    const Slot& slot = *foundSlot;
 
     if (slot.Dimension != D3D_SRV_DIMENSION_BUFFER || slot.ByteSize == 0 || slot.ArraySize != 1)
     {
@@ -1015,17 +1111,17 @@ void PipelineStage::DispatchThreads(CommandList& commandList, uint32_t threadsX,
     RequireActive(commandList);
     ThrowIfFailed(m_IsCompute, "PipelineStage: DispatchThreads requires a compute stage.");
 
-    commandList.Dispatch(Math::DivideByMultiple(threadsX, m_ThreadGroupSize[0]),
-                         Math::DivideByMultiple(threadsY, m_ThreadGroupSize[1]),
-                         Math::DivideByMultiple(threadsZ, m_ThreadGroupSize[2]));
+    commandList.Dispatch(Math::DivideByMultiple(threadsX, m_Pipeline->ThreadGroupSize[0]),
+                         Math::DivideByMultiple(threadsY, m_Pipeline->ThreadGroupSize[1]),
+                         Math::DivideByMultiple(threadsZ, m_Pipeline->ThreadGroupSize[2]));
 }
 
 void PipelineStage::DrawFullscreenTriangle(CommandList& commandList) const
 {
     RequireActive(commandList);
-    if (m_IsCompute || m_HasVertexInputs)
+    if (m_IsCompute || m_Pipeline->HasVertexInputs)
     {
-        throw std::runtime_error("PipelineStage '" + Narrow(m_Name) +
+        throw std::runtime_error("PipelineStage '" + ToUtf8(m_Name) +
                                  "': DrawFullscreenTriangle requires a graphics stage whose VS has no vertex inputs (SV_VertexID only).");
     }
 

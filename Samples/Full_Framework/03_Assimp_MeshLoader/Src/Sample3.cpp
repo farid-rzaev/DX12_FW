@@ -13,7 +13,7 @@
 using namespace Microsoft::WRL;
 
 #include <Framework/3RD_Party/D3D/d3dx12.h>
-#include <d3dcompiler.h>
+#include <Framework/ShaderCompiler/Shader.h>
 #include <DirectXColors.h>
 #include <DirectXMath.h>
 
@@ -222,9 +222,6 @@ bool Sample3::LoadContent()
     // --
     SetWorkingDirToSolutionDir(exePath);
 
-    std::wstring solutionDir = exePath;
-    std::wstring shaderBytecodeDir = solutionDir + L"Shaders\\" + PROJECT_NAME;
-
     // Load some textures
     commandList->LoadTextureFromFile(m_DefaultTexture, L"Assets/Textures/DefaultWhite.bmp");
     commandList->LoadTextureFromFile(m_DirectXTexture, L"Assets/Textures/Directx9.png");
@@ -300,10 +297,8 @@ bool Sample3::LoadContent()
     // Create a root signature and PSO for the skybox shaders.
     {
         // Load the Skybox shaders.
-        ComPtr<ID3DBlob> vs;
-        ComPtr<ID3DBlob> ps;
-        ThrowIfFailed(D3DReadFileToBlob( (shaderBytecodeDir + L"\\Skybox_VS.cso").c_str(), &vs));
-        ThrowIfFailed(D3DReadFileToBlob( (shaderBytecodeDir + L"\\Skybox_PS.cso").c_str(), &ps));
+        const Shader vs = CompileShader(L"Skybox_VS.hlsl", ShaderType::Vertex);
+        const Shader ps = CompileShader(L"Skybox_PS.hlsl", ShaderType::Pixel);
 
         // Setup the input layout for the skybox vertex shader.
         D3D12_INPUT_ELEMENT_DESC inputLayout[1] = {
@@ -344,8 +339,8 @@ bool Sample3::LoadContent()
         skyboxPipelineStateStream.pRootSignature = m_SkyboxSignature.GetRootSignature().Get();
         skyboxPipelineStateStream.InputLayout = { inputLayout, 1 };
         skyboxPipelineStateStream.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        skyboxPipelineStateStream.VS = CD3DX12_SHADER_BYTECODE(vs.Get());
-        skyboxPipelineStateStream.PS = CD3DX12_SHADER_BYTECODE(ps.Get());
+        skyboxPipelineStateStream.VS = vs.GetBytecode();
+        skyboxPipelineStateStream.PS = ps.GetBytecode();
         skyboxPipelineStateStream.RTVFormats = m_HDRRenderTarget.GetRenderTargetFormats();
 
         D3D12_PIPELINE_STATE_STREAM_DESC skyboxPipelineStateStreamDesc = {
@@ -357,10 +352,8 @@ bool Sample3::LoadContent()
     // Create a root signature for the HDR pipeline.
     {
         // Load the HDR shaders.
-        ComPtr<ID3DBlob> vs;
-        ComPtr<ID3DBlob> ps;
-        ThrowIfFailed(D3DReadFileToBlob((shaderBytecodeDir + L"\\HDR_VS.cso").c_str(), &vs));
-        ThrowIfFailed(D3DReadFileToBlob((shaderBytecodeDir + L"\\HDR_PS.cso").c_str(), &ps));
+        const Shader vs = CompileShader(L"HDR_VS.hlsl", ShaderType::Vertex);
+        const Shader ps = CompileShader(L"HDR_PS.hlsl", ShaderType::Pixel);
 
         // Allow input layout and deny unnecessary access to certain pipeline stages.
         D3D12_ROOT_SIGNATURE_FLAGS rootSignatureFlags =
@@ -402,8 +395,8 @@ bool Sample3::LoadContent()
         hdrPipelineStateStream.pRootSignature = m_HDRRootSignature.GetRootSignature().Get();
         hdrPipelineStateStream.InputLayout = { VertexPositionNormalTexture::InputElements, VertexPositionNormalTexture::InputElementCount };
         hdrPipelineStateStream.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        hdrPipelineStateStream.VS = CD3DX12_SHADER_BYTECODE(vs.Get());
-        hdrPipelineStateStream.PS = CD3DX12_SHADER_BYTECODE(ps.Get());
+        hdrPipelineStateStream.VS = vs.GetBytecode();
+        hdrPipelineStateStream.PS = ps.GetBytecode();
         hdrPipelineStateStream.DSVFormat = m_HDRRenderTarget.GetDepthStencilFormat();
         hdrPipelineStateStream.RTVFormats = m_HDRRenderTarget.GetRenderTargetFormats();
 
@@ -429,10 +422,8 @@ bool Sample3::LoadContent()
         m_SDRRootSignature.SetRootSignatureDesc(rootSignatureDescription.Desc_1_1, featureData.HighestVersion);
 
         // Create the SDR PSO
-        ComPtr<ID3DBlob> vs;
-        ComPtr<ID3DBlob> ps;
-        ThrowIfFailed(D3DReadFileToBlob((shaderBytecodeDir + L"\\HDRtoSDR_VS.cso").c_str(), &vs));
-        ThrowIfFailed(D3DReadFileToBlob((shaderBytecodeDir + L"\\HDRtoSDR_PS.cso").c_str(), &ps));
+        const Shader vs = CompileShader(L"HDRtoSDR_VS.hlsl", ShaderType::Vertex);
+        const Shader ps = CompileShader(L"HDRtoSDR_PS.hlsl", ShaderType::Pixel);
 
         CD3DX12_RASTERIZER_DESC rasterizerDesc(D3D12_DEFAULT);
         rasterizerDesc.CullMode = D3D12_CULL_MODE_NONE;
@@ -449,8 +440,8 @@ bool Sample3::LoadContent()
 
         sdrPipelineStateStream.pRootSignature = m_SDRRootSignature.GetRootSignature().Get();
         sdrPipelineStateStream.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        sdrPipelineStateStream.VS = CD3DX12_SHADER_BYTECODE(vs.Get());
-        sdrPipelineStateStream.PS = CD3DX12_SHADER_BYTECODE(ps.Get());
+        sdrPipelineStateStream.VS = vs.GetBytecode();
+        sdrPipelineStateStream.PS = ps.GetBytecode();
         sdrPipelineStateStream.Rasterizer = rasterizerDesc;
         sdrPipelineStateStream.RTVFormats = app.GetRenderTarget().GetRenderTargetFormats();
 

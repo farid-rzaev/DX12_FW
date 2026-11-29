@@ -7,7 +7,7 @@
 // Each pass only supplies its pixel shader and output.
 // To tweak per pass: mutate the returned desc (depth, blend, ...) before PipelineStage::Create.
 
-static const wchar_t* const kFullscreenTriangleVS = L"FullscreenTriangle_VS.cso";
+static const wchar_t* const kFullscreenTriangleVS = L"FullscreenTriangle_VS.hlsl";
 
 inline GraphicsStageDesc MakeFullscreenStageDesc(const wchar_t* name, const wchar_t* ps, const RenderTarget& output)
 {

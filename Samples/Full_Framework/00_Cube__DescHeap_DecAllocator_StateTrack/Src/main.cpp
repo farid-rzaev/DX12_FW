@@ -2,6 +2,8 @@
 // version of the framework DX12_FW.
 
 #include "Sample0.h"
+
+#include <Framework/ShaderCompiler/ShaderCompiler.h>
 #include <Framework/Application.h>
 
 #include <dxgidebug.h>
@@ -22,6 +24,9 @@ int CALLBACK wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdL
 
 	Application::Create(hInstance);
 	{
+		// SHADER_SOURCE_DIR = this project's Shaders folder (Build/DX12_FW.Shaders.props)
+		ShaderCompiler::Get().AddSourceDirectory(SHADER_SOURCE_DIR);
+
 		std::shared_ptr<Sample0> sample = std::make_shared<Sample0>();
 		sample->Initialize(windowTitle, 1280, 720, false);
 		

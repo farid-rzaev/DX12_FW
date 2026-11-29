@@ -43,19 +43,22 @@
   <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
   </ImportGroup>
+  <ImportGroup Label="PropertySheets">
+    <Import Project="$(SolutionDir)Build/DX12_FW.Shaders.props" />
+  </ImportGroup>
   <PropertyGroup Label="UserMacros" />
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
     <LinkIncremental>true</LinkIncremental>
     <OutDir>$(SolutionDir)_Output\Bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)_Output\Temp\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <IncludePath>$(OutDir)Shaders;$(SolutionDir);$(SolutionDir)External\DirectXTex\DirectXTex;$(SolutionDir)External\assimp-master\include;$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Include;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir);$(SolutionDir)External\DirectXTex\DirectXTex;$(SolutionDir)External\assimp-master\include;$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Include;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)_Output\Bin\$(Platform)\$(Configuration)\;$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
     <LinkIncremental>false</LinkIncremental>
     <OutDir>$(SolutionDir)_Output\Bin\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(SolutionDir)_Output\Temp\$(Platform)\$(Configuration)\$(ProjectName)\</IntDir>
-    <IncludePath>$(OutDir)Shaders;$(SolutionDir);$(SolutionDir)External\DirectXTex\DirectXTex;$(SolutionDir)External\assimp-master\include;$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Include;$(IncludePath)</IncludePath>
+    <IncludePath>$(SolutionDir);$(SolutionDir)External\DirectXTex\DirectXTex;$(SolutionDir)External\assimp-master\include;$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Include;$(IncludePath)</IncludePath>
     <LibraryPath>$(SolutionDir)_Output\Bin\$(Platform)\$(Configuration)\;$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Lib;$(LibraryPath)</LibraryPath>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
@@ -67,17 +70,20 @@
       <PreprocessorDefinitions>_DEBUG;_WINDOWS;DX12_FW_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>
       </AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/wd4251 %(AdditionalOptions)</AdditionalOptions>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <AdditionalDependencies>WinPixEventRuntime.lib;assimp-vc143-mt.lib;zlibstatic.lib;DirectXTex.lib;D3DCompiler.lib;d3d12.lib;dxgi.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>WinPixEventRuntime.lib;assimp-vc143-mt.lib;zlibstatic.lib;DirectXTex.lib;d3d12.lib;dxgi.lib;dxguid.lib;dxcompiler.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>
       </AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /Y /D $(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Lib\WinPixEventRuntime.dll $(OutDir)</Command>
+      <Command>xcopy /Y /D "$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Lib\WinPixEventRuntime.dll" "$(OutDir)."
+xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxcompiler.dll" "$(OutDir)."
+xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
+</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
@@ -91,20 +97,24 @@
       <PreprocessorDefinitions>NDEBUG;_WINDOWS;DX12_FW_EXPORTS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <AdditionalIncludeDirectories>
       </AdditionalIncludeDirectories>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard>stdcpp20</LanguageStandard>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
       <OptimizeReferences>true</OptimizeReferences>
-      <AdditionalDependencies>WinPixEventRuntime.lib;assimp-vc143-mt.lib;zlibstatic.lib;DirectXTex.lib;D3DCompiler.lib;d3d12.lib;dxgi.lib;dxguid.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>WinPixEventRuntime.lib;assimp-vc143-mt.lib;zlibstatic.lib;DirectXTex.lib;d3d12.lib;dxgi.lib;dxguid.lib;dxcompiler.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalLibraryDirectories>%(AdditionalLibraryDirectories)</AdditionalLibraryDirectories>
     </Link>
     <PostBuildEvent>
-      <Command>xcopy /Y /D $(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Lib\WinPixEventRuntime.dll $(OutDir)</Command>
+      <Command>xcopy /Y /D "$(SolutionDir)External\Pix\winpixeventruntime.1.0.240308001\Lib\WinPixEventRuntime.dll" "$(OutDir)."
+xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxcompiler.dll" "$(OutDir)."
+xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
+</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
+    <ClCompile Include="Framework\3RD_Party\Helpers.cpp" />
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui.cpp" />
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui_demo.cpp" />
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui_draw.cpp" />
@@ -117,8 +127,11 @@
     <ClCompile Include="Framework\DescriptorAllocation.cpp" />
     <ClCompile Include="Framework\DescriptorAllocator.cpp" />
     <ClCompile Include="Framework\DescriptorAllocatorPage.cpp" />
+    <ClCompile Include="Framework\DeviceCaps.cpp" />
     <ClCompile Include="Framework\DynamicDescriptorHeap.cpp" />
     <ClCompile Include="Framework\Events\PixProfiler.cpp" />
+    <ClCompile Include="Framework\Debugging\FatalError.cpp" />
+    <ClCompile Include="Framework\Debugging\FrameCapture.cpp" />
     <ClCompile Include="Framework\Game.cpp" />
     <ClCompile Include="Framework\Gameplay\AssimpLoader.cpp" />
     <ClCompile Include="Framework\Gameplay\Camera.cpp" />
@@ -137,7 +150,15 @@
     <ClCompile Include="Framework\Material\VertexBuffer.cpp" />
     <ClCompile Include="Framework\ResourceStateTracker.cpp" />
     <ClCompile Include="Framework\RootSignature.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\DxcCompile.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\Shader.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\ShaderCache.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\ShaderCompiler.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\ShaderReflection.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\ShaderSources.cpp" />
+    <ClCompile Include="Framework\ShaderCompiler\ShaderUtils.cpp" />
     <ClCompile Include="Framework\Stages\PipelineStage.cpp" />
+    <ClCompile Include="Framework\Stages\StageHotReload.cpp" />
     <ClCompile Include="Framework\Window.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -184,82 +205,31 @@
     <ClInclude Include="Framework\ResourceStateTracker.h" />
     <ClInclude Include="Framework\RootSignature.h" />
     <ClInclude Include="Framework\Stages\PipelineStage.h" />
+    <ClInclude Include="Framework\ShaderCompiler\DxcCompile.h" />
+    <ClInclude Include="Framework\ShaderCompiler\Shader.h" />
+    <ClInclude Include="Framework\ShaderCompiler\ShaderCache.h" />
+    <ClInclude Include="Framework\ShaderCompiler\ShaderCompiler.h" />
+    <ClInclude Include="Framework\ShaderCompiler\ShaderData.h" />
+    <ClInclude Include="Framework\ShaderCompiler\ShaderReflection.h" />
+    <ClInclude Include="Framework\ShaderCompiler\ShaderSources.h" />
+    <ClInclude Include="Framework\ShaderCompiler\ShaderUtils.h" />
     <ClInclude Include="Framework\Stages\StageDesc.h" />
+    <ClInclude Include="Framework\Stages\StageHotReload.h" />
     <ClInclude Include="Framework\Stages\StageBindingState.h" />
     <ClInclude Include="Framework\Stages\StageViews.h" />
+    <ClInclude Include="Framework\DeviceCaps.h" />
+    <ClInclude Include="Framework\Debugging\FatalError.h" />
+    <ClInclude Include="Framework\Debugging\FrameCapture.h" />
     <ClInclude Include="Framework\Window.h" />
   </ItemGroup>
   <ItemGroup>
-    <FxCompile Include="Framework\Shaders\GenerateMips_CS.hlsl">
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Compute</ShaderType>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_GenerateMips_CS</VariableName>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_GenerateMips_CS</VariableName>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-    </FxCompile>
-    <FxCompile Include="Framework\Shaders\IBL\IBL_BRDF_LUT_CS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_IBL_BRDF_LUT_CS</VariableName>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_IBL_BRDF_LUT_CS</VariableName>
-    </FxCompile>
-    <FxCompile Include="Framework\Shaders\IBL\IBL_IrradianceConv_CS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_IBL_IrradianceConv_CS</VariableName>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_IBL_IrradianceConv_CS</VariableName>
-    </FxCompile>
-    <FxCompile Include="Framework\Shaders\IBL\IBL_SpecularPrefilter_CS.hlsl">
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Compute</ShaderType>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_IBL_SpecularPrefilter_CS</VariableName>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_IBL_SpecularPrefilter_CS</VariableName>
-    </FxCompile>
-    <FxCompile Include="Framework\Shaders\ImGUI_PS.hlsl">
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Pixel</ShaderType>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_ImGUI_PS</VariableName>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Pixel</ShaderType>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_ImGUI_PS</VariableName>
-    </FxCompile>
-    <FxCompile Include="Framework\Shaders\ImGUI_VS.hlsl">
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Vertex</ShaderType>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_ImGUI_VS</VariableName>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Vertex</ShaderType>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_ImGUI_VS</VariableName>
-    </FxCompile>
-    <FxCompile Include="Framework\Shaders\PanoToCubemap_CS.hlsl">
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">5.1</ShaderModel>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">Compute</ShaderType>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">g_PanoToCubemap_CS</VariableName>
-      <ShaderModel Condition="'$(Configuration)|$(Platform)'=='Release|x64'">5.1</ShaderModel>
-      <ShaderType Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Compute</ShaderType>
-      <HeaderFileOutput Condition="'$(Configuration)|$(Platform)'=='Release|x64'">$(OutDir)Shaders\%(Filename).h</HeaderFileOutput>
-      <VariableName Condition="'$(Configuration)|$(Platform)'=='Release|x64'">g_PanoToCubemap_CS</VariableName>
-    </FxCompile>
+    <FxCompile Include="Framework\Shaders\GenerateMips_CS.hlsl" />
+    <FxCompile Include="Framework\Shaders\IBL\IBL_BRDF_LUT_CS.hlsl" />
+    <FxCompile Include="Framework\Shaders\IBL\IBL_IrradianceConv_CS.hlsl" />
+    <FxCompile Include="Framework\Shaders\IBL\IBL_SpecularPrefilter_CS.hlsl" />
+    <FxCompile Include="Framework\Shaders\ImGUI_PS.hlsl" />
+    <FxCompile Include="Framework\Shaders\ImGUI_VS.hlsl" />
+    <FxCompile Include="Framework\Shaders\PanoToCubemap_CS.hlsl" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="External\assimp-master\assimp.vcxproj">

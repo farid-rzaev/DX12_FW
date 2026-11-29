@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Framework/3RD_Party/Defines.h>
+
 // Minimize the num of headers from Windows.h
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -7,9 +9,11 @@
 #include <Windows.h> // For HRESULT
 #include <exception> // For std::exception
 
+#include <cmath>   // std::abs
+#include <cstddef>
+#include <cstdint>
 #include <string>
-
-#include <filesystem>
+#include <vector>
 
 // From DXSampleHelper.h 
 // Source: https://github.com/Microsoft/DirectX-Graphics-Samples
@@ -29,193 +33,27 @@ inline void ThrowIfFailed(bool success, char const* const message = "")
 	}
 }
 
-inline std::wstring GetExePath()
-{
-	WCHAR path[MAX_PATH];
-	HMODULE hModule = GetModuleHandleW(NULL);
-	if (GetModuleFileNameW(hModule, path, MAX_PATH) > 0)
-	{
-		std::wstring wstr = std::wstring(path);
-		size_t pos = wstr.rfind('\\');
-		if (pos != std::string::npos) {
-			auto str = wstr.substr(0, pos + 1);
-			return str;
-		}
-	}
-	return std::wstring(L"");
-}
+DX12_FW_API std::string  ToUtf8(const std::wstring& text);
+DX12_FW_API std::wstring ToWide(const std::string& utf8);   // invalid bytes become U+FFFD
 
+// Only A-Z become a-z: for ASCII names (HLSL semantics, sampler names), not for paths or other UTF-8 text.
+DX12_FW_API std::string  ToLowerAscii(std::string text);
 
-inline std::filesystem::path FindSolutionDir(const std::wstring& startDir, std::wstring key1 = L".git", std::wstring key2 = L"DX12_FW_SLN.sln")
-{
-    std::filesystem::path current = startDir;
+// To the Output window and stderr. 'text' ends with a new line.
+DX12_FW_API void LogMessage(const std::string& text);
 
-    while (!current.empty())
-    {
-        if (std::filesystem::exists(current / key1) || std::filesystem::exists(current / key2))
-        {
-            return current;
-        }
+// Without the path of the exe.
+DX12_FW_API std::vector<std::wstring> GetCommandLineArguments();
+DX12_FW_API bool HasCommandLineOption(const std::wstring& option);   // e.g. L"--stable-clocks"
 
-        current = current.parent_path();
-    }
+// Folder of the running exe, with a trailing backslash.
+DX12_FW_API std::wstring GetExePath();
 
-    return {};
-}
+// First folder at or above 'startDir' that contains 'key1' or 'key2'. Empty if there is none.
+DX12_FW_API std::wstring FindSolutionDir(const std::wstring& startDir, const std::wstring& key1 = L".git", const std::wstring& key2 = L"DX12_FW_SLN.sln");
 
-
-inline void SetWorkingDirToSolutionDir(const std::filesystem::path& startDir)
-{
-    if (!startDir.empty())
-    {
-        std::filesystem::path solution_root = FindSolutionDir(startDir);
-        ThrowIfFailed(solution_root.empty() == false, "Failed to find a root directory for assets.");
-
-        if (!solution_root.empty())
-        {
-            std::filesystem::current_path(solution_root);
-        }
-    }
-}
-
-// Hashers for view descriptions.
-namespace std
-{
-    // Source: https://stackoverflow.com/questions/2590677/how-do-i-combine-hash-values-in-c0x
-    template <typename T>
-    inline void hash_combine(std::size_t& seed, const T& v)
-    {
-        std::hash<T> hasher;
-        seed ^= hasher(v) + 0x9e3779b9 + (seed << 6) + (seed >> 2);
-    }
-
-    template<>
-    struct hash<D3D12_SHADER_RESOURCE_VIEW_DESC>
-    {
-        std::size_t operator()(const D3D12_SHADER_RESOURCE_VIEW_DESC& srvDesc) const noexcept
-        {
-            std::size_t seed = 0;
-
-            hash_combine(seed, srvDesc.Format);
-            hash_combine(seed, srvDesc.ViewDimension);
-            hash_combine(seed, srvDesc.Shader4ComponentMapping);
-
-            switch (srvDesc.ViewDimension)
-            {
-            case D3D12_SRV_DIMENSION_BUFFER:
-                hash_combine(seed, srvDesc.Buffer.FirstElement);
-                hash_combine(seed, srvDesc.Buffer.NumElements);
-                hash_combine(seed, srvDesc.Buffer.StructureByteStride);
-                hash_combine(seed, srvDesc.Buffer.Flags);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE1D:
-                hash_combine(seed, srvDesc.Texture1D.MostDetailedMip);
-                hash_combine(seed, srvDesc.Texture1D.MipLevels);
-                hash_combine(seed, srvDesc.Texture1D.ResourceMinLODClamp);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE1DARRAY:
-                hash_combine(seed, srvDesc.Texture1DArray.MostDetailedMip);
-                hash_combine(seed, srvDesc.Texture1DArray.MipLevels);
-                hash_combine(seed, srvDesc.Texture1DArray.FirstArraySlice);
-                hash_combine(seed, srvDesc.Texture1DArray.ArraySize);
-                hash_combine(seed, srvDesc.Texture1DArray.ResourceMinLODClamp);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE2D:
-                hash_combine(seed, srvDesc.Texture2D.MostDetailedMip);
-                hash_combine(seed, srvDesc.Texture2D.MipLevels);
-                hash_combine(seed, srvDesc.Texture2D.PlaneSlice);
-                hash_combine(seed, srvDesc.Texture2D.ResourceMinLODClamp);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
-                hash_combine(seed, srvDesc.Texture2DArray.MostDetailedMip);
-                hash_combine(seed, srvDesc.Texture2DArray.MipLevels);
-                hash_combine(seed, srvDesc.Texture2DArray.FirstArraySlice);
-                hash_combine(seed, srvDesc.Texture2DArray.ArraySize);
-                hash_combine(seed, srvDesc.Texture2DArray.PlaneSlice);
-                hash_combine(seed, srvDesc.Texture2DArray.ResourceMinLODClamp);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE2DMS:
-                //                hash_combine(seed, srvDesc.Texture2DMS.UnusedField_NothingToDefine);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY:
-                hash_combine(seed, srvDesc.Texture2DMSArray.FirstArraySlice);
-                hash_combine(seed, srvDesc.Texture2DMSArray.ArraySize);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURE3D:
-                hash_combine(seed, srvDesc.Texture3D.MostDetailedMip);
-                hash_combine(seed, srvDesc.Texture3D.MipLevels);
-                hash_combine(seed, srvDesc.Texture3D.ResourceMinLODClamp);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURECUBE:
-                hash_combine(seed, srvDesc.TextureCube.MostDetailedMip);
-                hash_combine(seed, srvDesc.TextureCube.MipLevels);
-                hash_combine(seed, srvDesc.TextureCube.ResourceMinLODClamp);
-                break;
-            case D3D12_SRV_DIMENSION_TEXTURECUBEARRAY:
-                hash_combine(seed, srvDesc.TextureCubeArray.MostDetailedMip);
-                hash_combine(seed, srvDesc.TextureCubeArray.MipLevels);
-                hash_combine(seed, srvDesc.TextureCubeArray.First2DArrayFace);
-                hash_combine(seed, srvDesc.TextureCubeArray.NumCubes);
-                hash_combine(seed, srvDesc.TextureCubeArray.ResourceMinLODClamp);
-                break;
-                // TODO: Update Visual Studio?
-                //case D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE:
-                //    hash_combine(seed, srvDesc.RaytracingAccelerationStructure.Location);
-                //    break;
-            }
-
-            return seed;
-        }
-    };
-
-    template<>
-    struct hash<D3D12_UNORDERED_ACCESS_VIEW_DESC>
-    {
-        std::size_t operator()(const D3D12_UNORDERED_ACCESS_VIEW_DESC& uavDesc) const noexcept
-        {
-            std::size_t seed = 0;
-
-            hash_combine(seed, uavDesc.Format);
-            hash_combine(seed, uavDesc.ViewDimension);
-
-            switch (uavDesc.ViewDimension)
-            {
-            case D3D12_UAV_DIMENSION_BUFFER:
-                hash_combine(seed, uavDesc.Buffer.FirstElement);
-                hash_combine(seed, uavDesc.Buffer.NumElements);
-                hash_combine(seed, uavDesc.Buffer.StructureByteStride);
-                hash_combine(seed, uavDesc.Buffer.CounterOffsetInBytes);
-                hash_combine(seed, uavDesc.Buffer.Flags);
-                break;
-            case D3D12_UAV_DIMENSION_TEXTURE1D:
-                hash_combine(seed, uavDesc.Texture1D.MipSlice);
-                break;
-            case D3D12_UAV_DIMENSION_TEXTURE1DARRAY:
-                hash_combine(seed, uavDesc.Texture1DArray.MipSlice);
-                hash_combine(seed, uavDesc.Texture1DArray.FirstArraySlice);
-                hash_combine(seed, uavDesc.Texture1DArray.ArraySize);
-                break;
-            case D3D12_UAV_DIMENSION_TEXTURE2D:
-                hash_combine(seed, uavDesc.Texture2D.MipSlice);
-                hash_combine(seed, uavDesc.Texture2D.PlaneSlice);
-                break;
-            case D3D12_UAV_DIMENSION_TEXTURE2DARRAY:
-                hash_combine(seed, uavDesc.Texture2DArray.MipSlice);
-                hash_combine(seed, uavDesc.Texture2DArray.FirstArraySlice);
-                hash_combine(seed, uavDesc.Texture2DArray.ArraySize);
-                hash_combine(seed, uavDesc.Texture2DArray.PlaneSlice);
-                break;
-            case D3D12_UAV_DIMENSION_TEXTURE3D:
-                hash_combine(seed, uavDesc.Texture3D.MipSlice);
-                hash_combine(seed, uavDesc.Texture3D.FirstWSlice);
-                hash_combine(seed, uavDesc.Texture3D.WSize);
-                break;
-            }
-
-            return seed;
-        }
-    };
-}
+// Makes the repository root the working directory (assets are loaded relative to it). Throws if there is none.
+DX12_FW_API void SetWorkingDirToSolutionDir(const std::wstring& startDir);
 
 namespace Math
 {

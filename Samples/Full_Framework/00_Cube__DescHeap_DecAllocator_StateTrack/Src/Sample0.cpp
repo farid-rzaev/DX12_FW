@@ -4,7 +4,7 @@
 
 #include <Framework/CommandList.h>
 
-#include <d3dcompiler.h>
+#include <Framework/ShaderCompiler/Shader.h>
 
 
 // =====================================================================================
@@ -255,9 +255,6 @@ bool Sample0::LoadContent()
 	// --
 	SetWorkingDirToSolutionDir(exePath);
 
-	std::wstring solutionDir = exePath;
-	std::wstring shaderBytecodeDir = solutionDir + L"Shaders\\" + PROJECT_NAME;
-
 	auto device = Application::Get().GetDevice();
 	auto commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
 	auto commandList = commandQueue->GetCommandList();
@@ -292,14 +289,10 @@ bool Sample0::LoadContent()
 	ThrowIfFailed(device->CreateDescriptorHeap(&dsvHeapDesc, IID_PPV_ARGS(&m_DSVHeap)));
 
 	// Load the vertex shader.
-	ComPtr<ID3DBlob> vertexShaderBlob;
-	std::wstring blobPath = std::wstring(shaderBytecodeDir + L"\\VertexShader.cso");
-	ThrowIfFailed(D3DReadFileToBlob(blobPath.c_str(), &vertexShaderBlob));
+	const Shader vertexShader = CompileShader(L"VertexShader.hlsl", ShaderType::Vertex);
 
 	// Load the pixel shader.
-	ComPtr<ID3DBlob> pixelShaderBlob;
-	blobPath = std::wstring(shaderBytecodeDir + L"\\PixelShader.cso");
-	ThrowIfFailed(D3DReadFileToBlob(blobPath.c_str(), &pixelShaderBlob));
+	const Shader pixelShader = CompileShader(L"PixelShader.hlsl", ShaderType::Pixel);
 
 	// Create the vertex input layout
 	D3D12_INPUT_ELEMENT_DESC inputLayout[] = {
@@ -357,8 +350,8 @@ bool Sample0::LoadContent()
 	pipelineStateStream.pRootSignature = m_RootSignature.Get();
 	pipelineStateStream.InputLayout = { inputLayout, _countof(inputLayout) };
 	pipelineStateStream.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-	pipelineStateStream.VS = CD3DX12_SHADER_BYTECODE(vertexShaderBlob.Get());
-	pipelineStateStream.PS = CD3DX12_SHADER_BYTECODE(pixelShaderBlob.Get());
+	pipelineStateStream.VS = vertexShader.GetBytecode();
+	pipelineStateStream.PS = pixelShader.GetBytecode();
 	pipelineStateStream.DSVFormat = DXGI_FORMAT_D32_FLOAT;
 	pipelineStateStream.RTVFormats = rtvFormats;
 

@@ -1,6 +1,9 @@
 #include "Game.h"
 
 #include <Framework/Application.h>
+#include <Framework/Debugging/FrameCapture.h>
+#include <Framework/ShaderCompiler/ShaderCompiler.h>
+#include <Framework/Stages/StageHotReload.h>
 
 #include <DirectXMath.h>
 
@@ -32,6 +35,14 @@ bool Game::Initialize(const wchar_t* windowTitle, int width, int height, bool vS
 		MessageBoxA(NULL, "Failed to verify DirectX Math library support.", "Error", MB_OK | MB_ICONERROR);
 		return false;
 	}
+
+	// ShaderCompiler::Compile() tries to compile a shader and returns it if that works.
+	// If the compile fails, this flag decides what happens:
+	//   interactive     - shows the errors in a Retry / Cancel dialog: fix the HLSL, press Retry to again, or Cancel to quit.
+	//   non-interactive - throws ShaderCompileError, so the failure ends the run instead of waiting.
+	// An automated --capture run is unattended, so nobody could answer the dialog (it would hang):
+	// it is non-interactive. Normal runs are interactive.
+	ShaderCompiler::Get().SetInteractive(!FrameCapture::Get().IsActive());
 
 	// Only if Window is successfully created - set WndProc and PointerInjection
 	if (Application::Get().Initialize(windowTitle, width, height, vSync))
@@ -131,13 +142,28 @@ void Game::OnUpdate()
 {
     Application::Get().GetWindow()->Update();
 
-    m_UpdateClock.Tick();
+    // Capture mode: a fixed step (and no load time in the first frame) makes animation repeatable.
+    if (FrameCapture::Get().IsActive())
+    {
+        m_UpdateClock.Tick(FrameCapture::FixedDeltaSeconds());
+    }
+    else
+    {
+        m_UpdateClock.Tick();
+    }
 }
 
 
 void Game::OnRender()
 {
-    m_RenderClock.Tick();
+    if (FrameCapture::Get().IsActive())
+    {
+        m_RenderClock.Tick(FrameCapture::FixedDeltaSeconds());
+    }
+    else
+    {
+        m_RenderClock.Tick();
+    }
 }
 
 
@@ -235,7 +261,37 @@ MouseButtonEventArgs::MouseButton DecodeMouseButton(UINT messageID)
 // The window procedure handles any window messages sent to the application. 
 LRESULT CALLBACK Game::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
-    if (ImGui_ImplWin32_WndProcHandler(hwnd, message, wParam, lParam))
+    // Capture mode: no user input may reach ImGui or the sample. WM_SIZE is dropped as well,
+    // so the back buffer stays at the requested size whatever the desktop does to the window.
+    if (FrameCapture::Get().IsActive())
+    {
+        switch (message)
+        {
+        case WM_SYSKEYDOWN:
+        case WM_KEYDOWN:
+        case WM_SYSKEYUP:
+        case WM_KEYUP:
+        case WM_CHAR:
+        case WM_SYSCHAR:
+        case WM_MOUSEMOVE:
+        case WM_LBUTTONDOWN:
+        case WM_LBUTTONUP:
+        case WM_LBUTTONDBLCLK:
+        case WM_RBUTTONDOWN:
+        case WM_RBUTTONUP:
+        case WM_RBUTTONDBLCLK:
+        case WM_MBUTTONDOWN:
+        case WM_MBUTTONUP:
+        case WM_MBUTTONDBLCLK:
+        case WM_MOUSEWHEEL:
+        case WM_SIZE:
+            return DefWindowProcW(hwnd, message, wParam, lParam);
+        }
+    }
+    // Normal mode: ImGui reads input messages into its own state and returns false, so they go on to the game.
+    // It returns true only for WM_SETCURSOR (it set its own cursor); we pass that to Windows so the
+    // default handling doesn't reset the cursor.
+    else if (ImGui_ImplWin32_WndProcHandler(hwnd, message, wParam, lParam))
     {
         return true;
     }
@@ -251,6 +307,8 @@ LRESULT CALLBACK Game::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lP
         {
             uint64_t& frameCnt = Application::Get().GetFrameCount();
             ++frameCnt;
+
+            StageHotReload::Get().Update();
 
             game->OnUpdate();
             game->OnRender();

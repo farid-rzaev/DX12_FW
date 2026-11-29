@@ -44,6 +44,9 @@ public:
     // Use the Get* functions to return the elapsed time between ticks.
     void Tick();
 
+    // Advance the clock by a fixed step instead of reading the real time (deterministic capture mode).
+    void Tick(double fixedDeltaSeconds);
+
     // Reset the clock.
     void Reset();
 

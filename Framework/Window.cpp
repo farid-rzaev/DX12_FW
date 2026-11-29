@@ -5,6 +5,7 @@
 #include <Framework/Application.h>
 #include <Framework/CommandQueue.h>
 #include <Framework/CommandList.h>
+#include <Framework/Debugging/FrameCapture.h>
 #include <Framework/ResourceStateTracker.h>
 
 #include <cassert>
@@ -121,10 +122,20 @@ UINT32 Window::Present(const Texture& texture)
 	RenderTarget renderTarget;
 	renderTarget.AttachTexture(AttachmentPoint::Color0, backBuffer);
 
-	m_GUI.Render(commandList, renderTarget);
+	// The frame saved by --capture must not contain the GUI.
+	const bool captureFrame = FrameCapture::Get().IsCaptureFrame();
+	if (!captureFrame)
+	{
+		m_GUI.Render(commandList, renderTarget);
+	}
 
 	commandList->TransitionBarrier(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
 	commandQueue->ExecuteCommandList(commandList);
+
+	if (captureFrame)
+	{
+		FrameCapture::Get().CaptureAndExit(backBuffer.GetD3D12Resource().Get()); // does not return
+	}
 
 	// If tearing is supported, it is recommended to always use the 
 	// DXGI_PRESENT_ALLOW_TEARING flag when presenting with a sync interval of 0.

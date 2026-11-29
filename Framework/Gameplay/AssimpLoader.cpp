@@ -19,24 +19,6 @@ using namespace DirectX;
 
 namespace
 {
-    std::string ToNarrow(const std::wstring& wstr)
-    {
-        if (wstr.empty()) return {};
-        int size = WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, nullptr, 0, nullptr, nullptr);
-        std::string result(static_cast<size_t>(size) - 1, 0);
-        WideCharToMultiByte(CP_UTF8, 0, wstr.c_str(), -1, result.data(), size, nullptr, nullptr);
-        return result;
-    }
-
-    std::wstring ToWide(const std::string& str)
-    {
-        if (str.empty()) return {};
-        int size = MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, nullptr, 0);
-        std::wstring result(static_cast<size_t>(size) - 1, 0);
-        MultiByteToWideChar(CP_UTF8, 0, str.c_str(), -1, result.data(), size);
-        return result;
-    }
-
     void LoadTextureFromFile(CommandList& commandList, const std::filesystem::path& modelDir, const aiString& texPath, Texture& textureOut, bool& hasTextureOut)
     {
         std::string pathStr(texPath.C_Str());
@@ -73,7 +55,7 @@ std::vector<LoadedMeshPart> AssimpLoader::Load(
         return parts;
     }
 
-    std::string narrowPath = ToNarrow(path.lexically_normal().wstring());
+    std::string utf8Path = ToUtf8(path.lexically_normal().wstring());
     std::filesystem::path modelDir = path.parent_path();
 
     Assimp::Importer importer;
@@ -86,7 +68,7 @@ std::vector<LoadedMeshPart> AssimpLoader::Load(
         aiProcess_MakeLeftHanded |
         aiProcess_FlipWindingOrder;
 
-    const aiScene* scene = importer.ReadFile(narrowPath, flags);
+    const aiScene* scene = importer.ReadFile(utf8Path, flags);
     if (!scene || !scene->HasMeshes())
     {
         ThrowIfFailed(false, importer.GetErrorString());

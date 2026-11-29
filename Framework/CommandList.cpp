@@ -30,13 +30,6 @@
 // Pipeline stages
 #include <Framework/Stages/PipelineStage.h>
 
-// Compiled framework compute shaders - "_Output/Bin/$(Platform)/$(Configuration)/$(ProjectName)/Shaders/*.h"
-#include <GenerateMips_CS.h>            // g_GenerateMips_CS
-#include <PanoToCubemap_CS.h>           // g_PanoToCubemap_CS
-#include <IBL_IrradianceConv_CS.h>      // g_IBL_IrradianceConv_CS
-#include <IBL_SpecularPrefilter_CS.h>   // g_IBL_SpecularPrefilter_CS
-#include <IBL_BRDF_LUT_CS.h>            // g_IBL_BRDF_LUT_CS
-
 // ------------------------------------------------------------------------------------------------------
 
 // Helpers
@@ -78,14 +71,15 @@ namespace
         float    Roughness;
     };
 
-    // Lazily build a framework compute stage from bytecode compiled into a header.
-    PipelineStage& GetComputeStage( std::unique_ptr<PipelineStage>& stage, const wchar_t* name, D3D12_SHADER_BYTECODE bytecode )
+    // Lazily build a framework compute stage.
+    PipelineStage& GetComputeStage( std::unique_ptr<PipelineStage>& stage, const wchar_t* name, const wchar_t* file )
     {
         if ( !stage )
         {
             ComputeStageDesc desc;
-            desc.Name       = name;
-            desc.CSBytecode = bytecode;
+            desc.Name      = name;
+            desc.CS        = file;
+            desc.HotReload = false;   // one-off work, and each command list owns its stages
 
             stage = std::make_unique<PipelineStage>();
             stage->Create( desc );
@@ -237,10 +231,12 @@ void CommandList::CopyBuffer( Buffer& buffer, size_t numElements, size_t element
     }
     else
     {
+        const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
+        const CD3DX12_RESOURCE_DESC   bufferDesc = CD3DX12_RESOURCE_DESC::Buffer(bufferSize, flags);
         ThrowIfFailed( device->CreateCommittedResource( 
-            &CD3DX12_HEAP_PROPERTIES( D3D12_HEAP_TYPE_DEFAULT ),
+            &defaultHeap,
             D3D12_HEAP_FLAG_NONE,
-            &CD3DX12_RESOURCE_DESC::Buffer(bufferSize, flags),
+            &bufferDesc,
             D3D12_RESOURCE_STATE_COMMON,
             nullptr,
             IID_PPV_ARGS(&d3d12Resource)));
@@ -252,10 +248,12 @@ void CommandList::CopyBuffer( Buffer& buffer, size_t numElements, size_t element
         {
             // Create an upload resource to use as an intermediate buffer to copy the buffer resource 
             ComPtr<ID3D12Resource> uploadResource;
+            const CD3DX12_HEAP_PROPERTIES uploadHeap(D3D12_HEAP_TYPE_UPLOAD);
+            const CD3DX12_RESOURCE_DESC   uploadDesc = CD3DX12_RESOURCE_DESC::Buffer(bufferSize);
             ThrowIfFailed( device->CreateCommittedResource( 
-                &CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_UPLOAD),
+                &uploadHeap,
                 D3D12_HEAP_FLAG_NONE,
-                &CD3DX12_RESOURCE_DESC::Buffer(bufferSize),
+                &uploadDesc,
                 D3D12_RESOURCE_STATE_GENERIC_READ,
                 nullptr,
                 IID_PPV_ARGS(&uploadResource)));
@@ -392,8 +390,9 @@ void CommandList::LoadTextureFromFile( Texture& texture, const std::wstring& fil
         auto device = m_Application.GetDevice();
         Microsoft::WRL::ComPtr<ID3D12Resource> textureResource;
 
+        const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
         ThrowIfFailed(device->CreateCommittedResource(
-            &CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT),
+            &defaultHeap,
             D3D12_HEAP_FLAG_NONE,
             &textureDesc,
             D3D12_RESOURCE_STATE_COMMON,
@@ -564,7 +563,8 @@ void CommandList::GenerateMips( Texture& texture )
         }
 
         // Generate mips with the UAV compatible resource.
-        GenerateMips_UAV(Texture(uavResource, texture.GetTextureUsage()), uavFormat);
+        Texture uavTexture(uavResource, texture.GetTextureUsage());
+        GenerateMips_UAV(uavTexture, uavFormat);
 
         if (aliasResource)
         {
@@ -580,7 +580,7 @@ void CommandList::GenerateMips_UAV( Texture& texture, DXGI_FORMAT format )
     PixProfiler& profiler = m_Application.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"GenerateMips_UAV");
     {
-        const PipelineStage& stage = GetComputeStage( m_GenerateMipsStage, L"GenerateMips", { g_GenerateMips_CS, sizeof( g_GenerateMips_CS ) } );
+        const PipelineStage& stage = GetComputeStage( m_GenerateMipsStage, L"GenerateMips", L"GenerateMips_CS.hlsl" );
         stage.Bind( *this );
 
         GenerateMipsCB generateMipsCB = {};
@@ -703,8 +703,9 @@ void CommandList::PanoToCubemap(const Texture& inPanoTexture, Texture& outCubema
             stagingDesc.Format = Texture::GetUAVCompatableFormat(cubemapDesc.Format);
             stagingDesc.Flags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
 
+            const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
             ThrowIfFailed(device->CreateCommittedResource(
-                &CD3DX12_HEAP_PROPERTIES(D3D12_HEAP_TYPE_DEFAULT),
+                &defaultHeap,
                 D3D12_HEAP_FLAG_NONE,
                 &stagingDesc,
                 D3D12_RESOURCE_STATE_COPY_DEST,
@@ -722,7 +723,7 @@ void CommandList::PanoToCubemap(const Texture& inPanoTexture, Texture& outCubema
             CopyResource(stagingTexture, outCubemapTexture);
         }
 
-        const PipelineStage& stage = GetComputeStage( m_PanoToCubemapStage, L"PanoToCubemap", { g_PanoToCubemap_CS, sizeof( g_PanoToCubemap_CS ) } );
+        const PipelineStage& stage = GetComputeStage( m_PanoToCubemapStage, L"PanoToCubemap", L"PanoToCubemap_CS.hlsl" );
         stage.Bind( *this );
 
         static const char* const dstMipNames[5] = { "DstMip1", "DstMip2", "DstMip3", "DstMip4", "DstMip5" };
@@ -789,7 +790,7 @@ void CommandList::EnvToIrradianceCubemap(const Texture& inCubemapTexture, const 
     PixProfiler& profiler = m_Application.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"EnvToIrradianceCubemap");
     {
-        const PipelineStage& stage = GetComputeStage( m_EnvToIrradianceCubemapStage, L"EnvToIrradianceCubemap", { g_IBL_IrradianceConv_CS, sizeof( g_IBL_IrradianceConv_CS ) } );
+        const PipelineStage& stage = GetComputeStage( m_EnvToIrradianceCubemapStage, L"EnvToIrradianceCubemap", L"IBL/IBL_IrradianceConv_CS.hlsl" );
         stage.Bind( *this );
 
         EnvToIrradianceCubemapCB envToIrradianceCubemapCB {};
@@ -837,7 +838,7 @@ void CommandList::EnvToSpecularPrefilterCubemap(const Texture& inCubemapTexture,
 
         CD3DX12_RESOURCE_DESC cubemapDesc(pCubemapResource->GetDesc());
 
-        const PipelineStage& stage = GetComputeStage( m_EnvToSpecularPrefilterCubemapStage, L"EnvToSpecularPrefilterCubemap", { g_IBL_SpecularPrefilter_CS, sizeof( g_IBL_SpecularPrefilter_CS ) } );
+        const PipelineStage& stage = GetComputeStage( m_EnvToSpecularPrefilterCubemapStage, L"EnvToSpecularPrefilterCubemap", L"IBL/IBL_SpecularPrefilter_CS.hlsl" );
         stage.Bind( *this );
 
 		uint16_t numMips = cubemapDesc.MipLevels;
@@ -894,7 +895,7 @@ void CommandList::BrdfLut(const Texture& outBrdfLutTexture)
     PixProfiler& profiler = m_Application.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"BRDF LUT");
     {
-        const PipelineStage& stage = GetComputeStage( m_BrdfLutStage, L"BrdfLut", { g_IBL_BRDF_LUT_CS, sizeof( g_IBL_BRDF_LUT_CS ) } );
+        const PipelineStage& stage = GetComputeStage( m_BrdfLutStage, L"BrdfLut", L"IBL/IBL_BRDF_LUT_CS.hlsl" );
         stage.Bind( *this );
 
         // Default view: mip 0 of the texture, in the resource format.
@@ -955,10 +956,12 @@ void CommandList::CopyTextureSubresource( Texture& texture, uint32_t firstSubres
 
         // Create a temporary (intermediate) resource for uploading the subresources
         ComPtr<ID3D12Resource> intermediateResource;
+        const CD3DX12_HEAP_PROPERTIES uploadHeap(D3D12_HEAP_TYPE_UPLOAD);
+        const CD3DX12_RESOURCE_DESC   uploadDesc = CD3DX12_RESOURCE_DESC::Buffer(requiredSize);
         ThrowIfFailed( device->CreateCommittedResource(
-            &CD3DX12_HEAP_PROPERTIES( D3D12_HEAP_TYPE_UPLOAD ),
+            &uploadHeap,
             D3D12_HEAP_FLAG_NONE,
-            &CD3DX12_RESOURCE_DESC::Buffer( requiredSize ),
+            &uploadDesc,
             D3D12_RESOURCE_STATE_GENERIC_READ,
             nullptr,
             IID_PPV_ARGS( &intermediateResource )

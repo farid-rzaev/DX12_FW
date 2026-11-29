@@ -15,7 +15,6 @@
 using namespace Microsoft::WRL;
 
 #include <Framework/3RD_Party/D3D/d3dx12.h>
-#include <d3dcompiler.h>
 #include <DirectXColors.h>
 #include <DirectXMath.h>
 
@@ -25,6 +24,7 @@ using namespace DirectX;
 #include <cstring>   // For memcmp.
 #include <random>
 #include <tuple>
+#include <unordered_map>
 #if defined(min)
 #undef min
 #endif
@@ -250,9 +250,6 @@ bool Sample8::LoadContent()
     // --
     SetWorkingDirToSolutionDir(exePath);
 
-    std::wstring solutionDir = exePath;
-    std::wstring shaderBytecodeDir = solutionDir + L"Shaders\\" + PROJECT_NAME;
-
     // Load some textures
     copyCommandList->LoadTextureFromFile(m_DefaultTexture, L"Assets/Textures/DefaultWhite.bmp");
     copyCommandList->LoadTextureFromFile(m_GraceCathedralPanoTexture, L"Assets/Textures/grace-new.hdr");
@@ -269,16 +266,27 @@ bool Sample8::LoadContent()
         m_LoadedMeshParts = AssimpLoader::Load(*copyCommandList, L"Assets/Models/glTF/Sponza.gltf", m_DefaultTexture);
 
         // [OPT_2] Sort the loaded mesh parts by their textures to minimize texture binding changes when rendering.
-        // Every part owns its own Texture object, so compare the underlying D3D12 resources (shared through
-        // the texture cache when two parts use the same file) - not the addresses of the Texture objects.
-        auto textureKey = [](const LoadedMeshPart& part)
+        // Every part owns its own Texture object, so "same texture" means the same D3D12 resource (shared through
+        // the texture cache when two parts use the same file).
+        // The resources are numbered by first use instead of compared by address: addresses differ every run, and
+        // where two parts overlap at exactly the same depth the draw order decides which one is visible.
+        std::unordered_map<ID3D12Resource*, size_t> textureIds;
+        for (const LoadedMeshPart& part : m_LoadedMeshParts)
         {
-            return std::make_tuple(reinterpret_cast<uintptr_t>(part.diffuseTexture.GetD3D12Resource().Get()),
-                                   reinterpret_cast<uintptr_t>(part.metalnessTexture.GetD3D12Resource().Get()),
-                                   reinterpret_cast<uintptr_t>(part.roughnessTexture.GetD3D12Resource().Get()));
+            for (const Texture* texture : { &part.diffuseTexture, &part.metalnessTexture, &part.roughnessTexture })
+            {
+                textureIds.emplace(texture->GetD3D12Resource().Get(), textureIds.size());
+            }
+        }
+
+        auto textureKey = [&textureIds](const LoadedMeshPart& part)
+        {
+            return std::make_tuple(textureIds.at(part.diffuseTexture.GetD3D12Resource().Get()),
+                                   textureIds.at(part.metalnessTexture.GetD3D12Resource().Get()),
+                                   textureIds.at(part.roughnessTexture.GetD3D12Resource().Get()));
         };
-        std::sort(m_LoadedMeshParts.begin(), m_LoadedMeshParts.end(),
-            [&textureKey](const LoadedMeshPart& a, const LoadedMeshPart& b) 
+        std::stable_sort(m_LoadedMeshParts.begin(), m_LoadedMeshParts.end(),
+            [&textureKey](const LoadedMeshPart& a, const LoadedMeshPart& b)
             {
                 return textureKey(a) < textureKey(b);
             });
@@ -441,17 +449,17 @@ bool Sample8::LoadContent()
 
     // [SKYBOX / G-BUFFER / LIGHTING / TONEMAP] - stages built from stage descs + shader reflection
     {
-        m_SkyboxStage.Create(shaderBytecodeDir, MakeSkyboxStageDesc(m_HDRRenderTarget));
-        m_GBufferStage.Create(shaderBytecodeDir, MakeGBufferStageDesc(m_GBufferRT));
-        m_DeferredLightingStage.Create(shaderBytecodeDir, MakeDeferredLightingStageDesc(m_HDRColorOnlyRT));
-        m_TonemapStage.Create(shaderBytecodeDir, MakeTonemapStageDesc(app.GetRenderTarget()));
+        m_SkyboxStage.Create(MakeSkyboxStageDesc(m_HDRRenderTarget));
+        m_GBufferStage.Create(MakeGBufferStageDesc(m_GBufferRT));
+        m_DeferredLightingStage.Create(MakeDeferredLightingStageDesc(m_HDRColorOnlyRT));
+        m_TonemapStage.Create(MakeTonemapStageDesc(app.GetRenderTarget()));
     }
 
     // [SSAO] - stages built from stage descs + shader reflection
     {
-        m_SSAOStage.Create(shaderBytecodeDir, MakeSSAOStageDesc(m_SSAORawRT));
-        m_SSAOBlurStage.Create(shaderBytecodeDir, MakeSSAOBlurStageDesc(m_SSAOBlurRT));
-        m_SSAODebugCopyStage.Create(shaderBytecodeDir, MakeSSAODebugCopyStageDesc(m_HDRColorOnlyRT));
+        m_SSAOStage.Create(MakeSSAOStageDesc(m_SSAORawRT));
+        m_SSAOBlurStage.Create(MakeSSAOBlurStageDesc(m_SSAOBlurRT));
+        m_SSAODebugCopyStage.Create(MakeSSAODebugCopyStageDesc(m_HDRColorOnlyRT));
     }
 
     PixProfiler& profiler = Application::Get().GetPixProfiler();
@@ -713,6 +721,12 @@ void Sample8::OnGUI()
                 app.SetFullscreen(fullscreen);
             }
 
+            ImGui::EndMenu();
+        }
+
+        if (ImGui::BeginMenu("Device"))
+        {
+            Application::Get().GetDeviceCaps().DrawGUI();
             ImGui::EndMenu();
         }
 

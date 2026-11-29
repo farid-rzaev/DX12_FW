@@ -2,13 +2,18 @@
 
 #include <Framework/3RD_Party/Defines.h>
 #include <Framework/RootSignature.h>
+#include <Framework/ShaderCompiler/Shader.h>
+#include <Framework/ShaderCompiler/ShaderReflection.h>
+#include <Framework/ShaderCompiler/ShaderSources.h>
 #include <Framework/Stages/StageBindingState.h>
 #include <Framework/Stages/StageDesc.h>
 
 #include <wrl.h>
 
+#include <memory>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 class CommandList;
@@ -29,19 +34,22 @@ class Resource;
 //   - Set* throws for names the shader doesn't declare and for the wrong Set* kind.
 //   - TrySet* returns false for undeclared names (resources the compiler may strip).
 //   - Every declared resource must be bound before Draw/Dispatch - the command list checks it.
+//
+// Edited HLSL is picked up while the application runs, see StageHotReload.
+// Set* calls silently ignore resources removed by shader edits (hot reload).
 class DX12_FW_API PipelineStage
 {
 public:
     PipelineStage() = default;
+    ~PipelineStage();
 
-    // RootSignature owns raw arrays and has no copy semantics.
+    // Registered by address for hot reload.
     PipelineStage(const PipelineStage&) = delete;
     PipelineStage& operator=(const PipelineStage&) = delete;
 
-    // Build root signature + PSO. Call once, e.g. in LoadContent.
-    void Create(const std::wstring& shaderBytecodeDir, const GraphicsStageDesc& desc);
-    void Create(const std::wstring& shaderBytecodeDir, const ComputeStageDesc& desc);
-    // Compute stage from bytecode compiled into a header (desc.CSBytecode).
+    // Compile the shaders, build root signature + PSO. 
+    // Call once, e.g. in LoadContent: throws the second time. If it fails, the stage stays empty.
+    void Create(const GraphicsStageDesc& desc);
     void Create(const ComputeStageDesc& desc);
 
     // Set PSO + root signature (+ primitive topology for graphics stages) and start a fresh set of
@@ -105,25 +113,21 @@ public:
     // takes vertex inputs (known from reflection - mesh passes draw through Mesh::Draw).
     void DrawFullscreenTriangle(CommandList& commandList) const;
 
-    bool IsCompute() const { return m_IsCompute; }
+    bool                IsCompute() const { return m_IsCompute; }
+    const std::wstring& GetName()   const { return m_Name; }
 
-    const RootSignature& GetRootSignature() const { return m_RootSignature; }
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> GetPipelineState() const { return m_PipelineState; }
+    const RootSignature& GetRootSignature() const;   // throws before Create
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> GetPipelineState() const { return m_Pipeline ? m_Pipeline->State : nullptr; }
 
-    struct ReflectedResource
+    // A resource of the stage: declared by one shader, or by several with the same name.
+    struct ReflectedResource : ShaderReflection::Resource
     {
-        std::string             Name;
-        D3D_SHADER_INPUT_TYPE   Type;
-        D3D_SRV_DIMENSION       Dimension;
-        uint32_t                BindPoint;
-        uint32_t                BindCount;
-        uint32_t                Space;
-        uint32_t                ByteSize;     // cbuffer size, or StructuredBuffer stride
         D3D12_SHADER_VISIBILITY Visibility;
-        std::string             Layout;       // reflected declaration fingerprint (for VS/PS sharing checks)
     };
 
 private:
+    friend class StageHotReload;
+
     enum class SlotKind { RootCBV, TableSRV, TableUAV };
 
     struct Slot
@@ -137,18 +141,50 @@ private:
         uint32_t                BindingIndex;   // first entry in m_BindingDescs
     };
 
-    void CreateCompute(const ComputeStageDesc& desc, ID3DBlob* cs);
+    // Everything derived from the shaders. Always built completely before it replaces the previous one.
+    struct Pipeline
+    {
+        RootSignature                               Signature;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> State;
+        uint32_t                                    ThreadGroupSize[3] = { 1, 1, 1 };   // compute only
+        bool                                        HasVertexInputs    = false;         // graphics only
+        std::vector<ReflectedResource>              Resources;
+        // Looked up by name on every Set* call. A stage has a handful of slots, so a linear scan
+        // with strcmp beats hashing and - unlike a std::string-keyed map - never allocates.
+        std::vector<std::pair<std::string, Slot>>   Slots;
+        std::vector<StageBindingDesc>               BindingDescs;   // one per resource array element
+    };
 
-    void BuildRootSignature(const std::vector<ReflectedResource>& resources,
-                            const std::vector<D3D12_STATIC_SAMPLER_DESC>& explicitSamplers,
-                            D3D12_ROOT_SIGNATURE_FLAGS flags);
+    template<typename Desc>
+    void CreateFrom(const Desc& desc);
+
+    // True if a reload could give a different result than the last attempt. Not while a file is locked:
+    // it is still being saved, and waiting for it would stall the frame.
+    bool NeedsReload() const { return m_Sources.HaveChanged() && !m_Sources.IsAnyLocked(); }
+
+    // Compiles the shaders again and swaps the pipeline. Returns why it didn't (the stage is then
+    // unchanged), empty on success. Nothing may be recording with this stage.
+    std::string Reload();
+
+    template<typename Desc>
+    std::string ReloadFrom(const Desc& desc);
+
+    // Why the C++ code that uses this stage can't work with the new resources, empty if it can.
+    std::string FindInterfaceChange(const std::vector<ReflectedResource>& newResources) const;
+
+    static std::unique_ptr<Pipeline> BuildPipeline(const GraphicsStageDesc& desc, const std::vector<Shader>& shaders);
+    static std::unique_ptr<Pipeline> BuildPipeline(const ComputeStageDesc& desc, const std::vector<Shader>& shaders);
+
+    // Fills Signature, Slots and BindingDescs from Resources.
+    static void BuildRootSignature(const std::wstring& name, const std::vector<D3D12_STATIC_SAMPLER_DESC>& explicitSamplers,
+                                   D3D12_ROOT_SIGNATURE_FLAGS flags, Pipeline& pipeline);
 
     bool HasBinding(const char* name) const;
 
     // Null for names the shaders don't declare.
     const Slot* LookupSlot(const char* name) const;
 
-    // Throws for unknown names and for the wrong binding kind.
+    // Throws for unknown names and for the wrong binding kind. Null if a hot reload removed the resource.
     const Slot* FindSlot(const char* name, SlotKind expected) const;
 
     // Throws if this stage isn't the one currently bound on the command list.
@@ -164,15 +200,13 @@ private:
     D3D12_CPU_DESCRIPTOR_HANDLE CreateTransientUAV(CommandList& commandList, ID3D12Resource* resource,
                                                    const D3D12_UNORDERED_ACCESS_VIEW_DESC& uavDesc) const;
 
-    std::wstring                                m_Name;
-    bool                                        m_IsCompute          = false;
-    uint32_t                                    m_ThreadGroupSize[3] = { 1, 1, 1 };
-    D3D_PRIMITIVE_TOPOLOGY                      m_Topology           = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;   // graphics only
-    bool                                        m_HasVertexInputs    = false;   // reflected VS input signature (graphics only)
-    RootSignature                               m_RootSignature;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> m_PipelineState;
-    // Looked up by name on every Set* call. A stage has a handful of slots, so a linear scan
-    // with strcmp beats hashing and - unlike a std::string-keyed map - never allocates.
-    std::vector<std::pair<std::string, Slot>>   m_Slots;
-    std::vector<StageBindingDesc>               m_BindingDescs;   // one per resource array element
+    std::wstring              m_Name;
+    bool                      m_IsCompute = false;
+    D3D_PRIMITIVE_TOPOLOGY    m_Topology  = D3D_PRIMITIVE_TOPOLOGY_UNDEFINED;   // graphics only
+    std::unique_ptr<Pipeline> m_Pipeline;
+
+    // For hot reload. m_Interface = the resources at Create, which is what the C++ code was written for.
+    std::variant<std::monostate, GraphicsStageDesc, ComputeStageDesc> m_Desc;
+    std::vector<ReflectedResource>                                    m_Interface;
+    ShaderSources                                                     m_Sources;
 };

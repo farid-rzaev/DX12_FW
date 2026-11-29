@@ -206,7 +206,7 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     // ======================================================================================================================
     //                               F0 - Fresnel reflectance at normal incidence
     // ======================================================================================================================
-    // F0 is the Fresnel reflectance at 0° viewing angle (normal incidence - looking straight at the surface). 
+    // F0 is the Fresnel reflectance at 0Â° viewing angle (normal incidence - looking straight at the surface). 
     // It represents how much light is reflected when you're looking directly perpendicular to a surface.
     // --
     // For Dielectrics (non Metals), F0 Should Be Scalar F0 ~ 0.04 regardless of color. In reality most dielectrics: F0 in [0.02, 0.08], Water: F0 ~ 0.02. 
@@ -278,22 +278,22 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     // How that maps to the shader
     //   * Shader uses float3 F0 = lerp(float3(0.04), albedo, metalness);
     //     * metalness = 0 -> F0 = neutral dielectric (monochrome).
-    //     * metalness = 1 -> F0 = albedo (shader treats albedo as the metal’s specular F0).
+    //     * metalness = 1 -> F0 = albedo (shader treats albedo as the metalâ€™s specular F0).
     //   * Diffuse is modulated/killed by (1 - metalness) and also by (1 - F) so:
     //     * Dielectric: small neutra/acromatic specular + diffuse colored albedo.
     //     * Metal: diffuse removed, color comes from specular (F) which is tinted by F0. And is often tinted by albedo proportionally to metalness.    
     
     // Practical artist / engine notes
     //  * In the metallic workflow the baseColor/albedo texture must be authored differently:
-    //    * For dielectrics - it’s the diffuse albedo (pigment).
-    //    * For metals      - it should encode the surface reflectance (F0) — artists usually paint the baseColor so that metal pixels are the metal F0.
+    //    * For dielectrics - itâ€™s the diffuse albedo (pigment).
+    //    * For metals      - it should encode the surface reflectance (F0) â€” artists usually paint the baseColor so that metal pixels are the metal F0.
     //  * Ensure textures are in linear space for lighting calculations. Cuz artists often author albedo in sRGB space,
     //      so you may need to convert it to linear space before using it in lighting calculations in the shader.  
     //  * If you need higher physical accuracy, store measured n,k (or precomputed RGB F0) separately instead of overloading albedo.
     
     // Why Specular reflection has color, but Diffuse reflection doesn't have color (achromatic)?
     //  * Specular - is light reflected at (or very near) the surface (didn't get too deep to sample pigments) -
-    //    it hasn’t sampled the material’s pigments/absorption, so its color comes from the surface optical constants.
+    //    it hasnâ€™t sampled the materialâ€™s pigments/absorption, so its color comes from the surface optical constants.
 	//  * Diffuse - is light that enters deep in the material, scatters many times, is selectively absorbed by pigments, then re-emerges -
     //    that multiple scattering + wavelength-dependent absorption is what gives the diffuse color.
     
@@ -307,7 +307,7 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     //                                                             + diffuse color (= almost zero [metals barely have diffuse])
     
     // In my shader below: F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metalness);
-    // This is blending between "colorless specular" (for dielectric) and "colored specular" (for metal) — capturing this fundamental physical difference.
+    // This is blending between "colorless specular" (for dielectric) and "colored specular" (for metal) â€” capturing this fundamental physical difference.
 
     // So we blend between the two based on the metalness value. This allows us to use a single float3 F0 value for both types of materials 
     // in our shader. So when it's less metallic (more diffuse), we use the constant dielectric F0 of 0.04, and as it becomes more metallic, we blend towards the colored F0 derived from the albedo.
@@ -375,7 +375,7 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     float3 kD_ibl = (1.0 - kS_ibl) * (1.0 - metalness);
     
     // DIFFUSE IBL: pre-convolved irradiance along normal
-    // Irradiance cubemap already stores hemisphere integral — do NOT divide by PI again
+    // Irradiance cubemap already stores hemisphere integral â€” do NOT divide by PI again
     float3 irradiance = AmbientIrradianceCube.Sample(linearClampSampler, normalWS).rgb;
     float3 indirectDiffuseIBL = kD_ibl * albedo * irradiance * ssao;
     
@@ -388,7 +388,7 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     float maxLod = float(mipCount) - 1.0;
     float lod = roughness * maxLod;
     
-    // 128×128 cubemap => 8 mips (0..7) => maxLod=7 => lod (Mip index) = roughness * 7
+    // 128Ã—128 cubemap => 8 mips (0..7) => maxLod=7 => lod (Mip index) = roughness * 7
     float3 prefilteredColor = SpecularPrefilterCube.SampleLevel(linearClampSampler, R, lod).rgb;
     
     // BRDF LUT stores (A, B) for: specularIBL

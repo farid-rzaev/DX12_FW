@@ -59,13 +59,13 @@
 //     1. GGX gives a nice sampling distribution for H: D(H)
 //     2. That lets us Monte Carlo the integral efficiently (importance sampling)
 
-// STEP_2: Jacobian — where dot(n,h) first appears
+// STEP_2: Jacobian â€” where dot(n,h) first appears
 //   When H is the half-vector between FIXED V and VARIABLE L, the solid angles are related as follows (standard microfacet result, Walter/Karis):
 //     * dw_l = 4 * dot(v,h) dw_h
 //
 //   Intuition (for above formula):
-//   A small patch of half-vector directions dw_h maps to a patch of reflected light directions dw_l. Reflection geometry stretches/compresses solid angle. 
-//   The stretch depends on how aligned V is with H as (VdotH). 
+//   A small patch of half-vector directions dw_hÂ maps to a patch of reflected light directions dw_l. Reflection geometry stretches/compresses solid angle. 
+//   The stretch depends on how aligned VÂ is with H asÂ (VdotH). 
 //   For unit vectors the rate at which reflected directions L spread when you tilt the half-vector H by a small solid angle dw_h is:
 //            dw_l / dw_h = 4 * dot(v,h)
 //   The factor 4 comes from the reflection mapping [L=2*(VdotH)*H - V] doubling the angle (L moves twice as fast as H), 
@@ -88,9 +88,9 @@
 //    Pick N random points x_i uniformly on the hemisphere, evaluate f(),
 //    take the average, scale by the hemisphere area |Omega|:
 //              I ~= (|Omega|/N) * SUM_[i=1->N] f(x_i)
-//    This works, but most samples are wasted — if f() is near-zero everywhere except a small lobe, you mostly sample zeros.
+//    This works, but most samples are wasted â€” if f() is near-zero everywhere except a small lobe, you mostly sample zeros.
 // B) Better: IMPORTANCE SAMPLING
-//    Instead of sampling uniformly, sample more where f() is large. Pick points from some distribution with PDF = p(x) —
+//    Instead of sampling uniformly, sample more where f() is large. Pick points from some distribution with PDF = p(x) â€”
 //    where p is large wherever f is large.
 //    The correct estimator is:
 //              I = INT_[Omega] f(x) dw = E[f(x)/p(x)] ~= (1/N) * SUM_[i=1->N] f(x_i)/p(x_i)   <- valid for any p > 0
@@ -143,7 +143,7 @@
 //
 //   And in our shader:
 //      A = [(1 - F_c)] * G_vis     <- "how much does Specular Scale with our material's F0?" - BAKED material-agnostic
-//      B = [F_c] * G_vis           <- "how much is the Grazing-Angle Fresnel baseline regardless of F0?" — BAKED material-agnostic
+//      B = [F_c] * G_vis           <- "how much is the Grazing-Angle Fresnel baseline regardless of F0?" â€” BAKED material-agnostic
 //      F0                          <- supplied at RUNTIME per pixel
 
 // STEP_5: Why A doesn't contain F_0?

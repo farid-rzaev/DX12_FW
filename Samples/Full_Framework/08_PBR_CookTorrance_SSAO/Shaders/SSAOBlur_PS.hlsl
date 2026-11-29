@@ -37,10 +37,10 @@ float3 OctDecode(float2 f01)
 
 // Computes a smooth falloff weight based on distance, following a bell curve (normal distribution).
 // What it does:
-// • Takes a distance x and a spread parameter sigma
-// • Returns a value between 0 and 1
-// • Peak value (1.0) when x = 0 (at the center)
-// • Falls off smoothly as x increases (farther away)
+// â€¢ Takes a distance x and a spread parameter sigma
+// â€¢ Returns a value between 0 and 1
+// â€¢ Peak value (1.0) when x = 0 (at the center)
+// â€¢ Falls off smoothly as x increases (farther away)
 float Gaussian(float x, float sigma)
 {
     return exp(-(x * x) / max(2.0 * sigma * sigma, 1e-6));
@@ -55,14 +55,14 @@ float main(PSIn input) : SV_Target
     float centerDepth = DepthTex.Sample(PointClampSampler, uv);
     float3 centerN = OctDecode(NormalTex.Sample(PointClampSampler, uv).rg);
 
-    // Typically, a depth value of 1.0 represents the far plane or sky—infinitely distant geometry (or nothing at all). These pixels don't need blur because:
-    // 1. No AO to blur – Sky has no occlusion information worth preserving; it's usually fully lit or a solid color
-    // 2. No meaningful neighbors – Blurring sky pixels with other sky pixels adds no visual benefit
-    // 3. Performance – Skip the expensive 7-tap blur loop (7 texture samples + weight calculations) for pixels that don't matter
+    // Typically, a depth value of 1.0 represents the far plane or skyâ€”infinitely distant geometry (or nothing at all). These pixels don't need blur because:
+    // 1. No AO to blur â€“ Sky has no occlusion information worth preserving; it's usually fully lit or a solid color
+    // 2. No meaningful neighbors â€“ Blurring sky pixels with other sky pixels adds no visual benefit
+    // 3. Performance â€“ Skip the expensive 7-tap blur loop (7 texture samples + weight calculations) for pixels that don't matter
     // Without this check, the shader would:
-    // • Blend AO across the horizon line (where sky meets world geometry)
-    // • Waste cycles blurring uniform sky pixels
-    // • Potentially create artifacts at the silhouette edge
+    // â€¢ Blend AO across the horizon line (where sky meets world geometry)
+    // â€¢ Waste cycles blurring uniform sky pixels
+    // â€¢ Potentially create artifacts at the silhouette edge
     if (centerDepth >= 1.0)
         return centerAO;
 

@@ -3,14 +3,13 @@
 // Framework
 #include <Framework/Application.h>
 #include <Framework/CommandQueue.h>
+#include <Framework/ShaderCompiler/Shader.h>
+#include <Framework/Stages/StageHotReload.h>
 #include <Framework/Window.h>
 
 // 3RD_Party - IMGUI
 #include <Framework/3RD_Party/Helpers.h>
 #include <Framework/3RD_Party/IMGUI/imgui_impl_win32.h>
-// -- include compiled shaders for ImGui.
-#include <ImGUI_VS.h>
-#include <ImGUI_PS.h>
 
 // External
 #include <External/DirectXTex/DirectXTex/DirectXTex.h>
@@ -83,12 +82,6 @@ bool GUI::Initialize()
     commandQueue->ExecuteCommandList( commandList );
 
     // Create the root signature for the ImGUI shaders.
-    D3D12_FEATURE_DATA_ROOT_SIGNATURE featureData = {};
-    featureData.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_1;
-    if ( FAILED( device->CheckFeatureSupport( D3D12_FEATURE_ROOT_SIGNATURE, &featureData, sizeof( featureData ) ) ) )
-    {
-        featureData.HighestVersion = D3D_ROOT_SIGNATURE_VERSION_1_0;
-    }
     // Allow input layout and deny unnecessary access to certain pipeline stages.
     D3D12_ROOT_SIGNATURE_FLAGS rootSignatureFlags =
         D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT |
@@ -109,7 +102,7 @@ bool GUI::Initialize()
     CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC rootSignatureDescription;
     rootSignatureDescription.Init_1_1( RootParameters::NumRootParameters, rootParameters, 1, &linearRepeatSampler, rootSignatureFlags );
 
-    m_RootSignature = std::make_unique<RootSignature>( rootSignatureDescription.Desc_1_1, featureData.HighestVersion );
+    m_RootSignature = std::make_unique<RootSignature>( rootSignatureDescription.Desc_1_1, Application::Get().GetDeviceCaps().RootSignatureVersion );
 
     const D3D12_INPUT_ELEMENT_DESC inputLayout[] =
     {
@@ -149,6 +142,9 @@ bool GUI::Initialize()
     depthStencilDesc.DepthEnable = false;
     depthStencilDesc.StencilEnable = false;
 
+    const Shader vs = CompileShader( L"ImGUI_VS.hlsl", ShaderType::Vertex );
+    const Shader ps = CompileShader( L"ImGUI_PS.hlsl", ShaderType::Pixel );
+
     // Setup the pipeline state.
     struct PipelineStateStream
     {
@@ -167,8 +163,8 @@ bool GUI::Initialize()
     pipelineStateStream.pRootSignature = m_RootSignature->GetRootSignature().Get();
     pipelineStateStream.InputLayout = { inputLayout, 3 };
     pipelineStateStream.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    pipelineStateStream.VS = { g_ImGUI_VS, sizeof( g_ImGUI_VS ) };
-    pipelineStateStream.PS = { g_ImGUI_PS, sizeof( g_ImGUI_PS ) };
+    pipelineStateStream.VS = vs.GetBytecode();
+    pipelineStateStream.PS = ps.GetBytecode();
     pipelineStateStream.RTVFormats = rtvFormats;
     pipelineStateStream.SampleDesc = { 1, 0 };
     pipelineStateStream.BlendDesc = CD3DX12_BLEND_DESC( blendDesc );
@@ -193,6 +189,10 @@ void GUI::NewFrame()
 void GUI::Render( std::shared_ptr<CommandList> commandList, const RenderTarget& renderTarget )
 {
     ImGui::SetCurrentContext( m_pImGuiCtx );
+
+    // Last, so it is on top of the sample's windows.
+    StageHotReload::Get().DrawGUI();
+
     ImGui::Render();
 
     ImGuiIO& io = ImGui::GetIO();

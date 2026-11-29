@@ -15,6 +15,14 @@ void HighResolutionClock::Tick()
     m_T0 = t1;
 }
 
+void HighResolutionClock::Tick(double fixedDeltaSeconds)
+{
+    m_DeltaTime = std::chrono::duration_cast<std::chrono::high_resolution_clock::duration>(
+        std::chrono::duration<double>(fixedDeltaSeconds));
+    m_TotalTime += m_DeltaTime;
+    m_T0 = std::chrono::high_resolution_clock::now();
+}
+
 void HighResolutionClock::Reset()
 {
     m_T0 = std::chrono::high_resolution_clock::now();

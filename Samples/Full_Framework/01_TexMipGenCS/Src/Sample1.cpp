@@ -12,7 +12,7 @@ using namespace Microsoft::WRL;
 #include <Framework/3RD_Party/Helpers.h>
 #include <Framework/3RD_Party/D3D/d3dx12.h>
 
-#include <d3dcompiler.h>
+#include <Framework/ShaderCompiler/Shader.h>
 #include <DirectXColors.h>
 
 using namespace DirectX;
@@ -145,9 +145,6 @@ bool Sample1::LoadContent()
     // --
     SetWorkingDirToSolutionDir(exePath);
 
-    std::wstring solutionDir = exePath;
-    std::wstring shaderBytecodeDir = solutionDir + L"Shaders\\" + PROJECT_NAME;
-
     // Create a Cube mesh
     m_CubeMesh = Mesh::CreateCube( *commandList );
     m_SphereMesh = Mesh::CreateSphere( *commandList );
@@ -162,12 +159,10 @@ bool Sample1::LoadContent()
     commandList->LoadTextureFromFile( m_MonaLisaTexture, L"Assets/Textures/Mona_Lisa.jpg" );
 
     // Load the vertex shader.
-    ComPtr<ID3DBlob> vertexShaderBlob;
-    ThrowIfFailed( D3DReadFileToBlob( (shaderBytecodeDir + L"\\VertexShader.cso").c_str(), &vertexShaderBlob));
+    const Shader vertexShader = CompileShader(L"VertexShader.hlsl", ShaderType::Vertex);
 
     // Load the pixel shader.
-    ComPtr<ID3DBlob> pixelShaderBlob;
-    ThrowIfFailed( D3DReadFileToBlob( (shaderBytecodeDir + L"\\PixelShader.cso").c_str(), &pixelShaderBlob));
+    const Shader pixelShader = CompileShader(L"PixelShader.hlsl", ShaderType::Pixel);
 
     // Create a root signature.
     D3D12_FEATURE_DATA_ROOT_SIGNATURE featureData = {};
@@ -229,8 +224,8 @@ bool Sample1::LoadContent()
     pipelineStateStream.pRootSignature = m_RootSignature.GetRootSignature().Get();
     pipelineStateStream.InputLayout = { VertexPositionNormalTexture::InputElements, VertexPositionNormalTexture::InputElementCount };
     pipelineStateStream.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-    pipelineStateStream.VS = CD3DX12_SHADER_BYTECODE( vertexShaderBlob.Get() );
-    pipelineStateStream.PS = CD3DX12_SHADER_BYTECODE( pixelShaderBlob.Get() );
+    pipelineStateStream.VS = vertexShader.GetBytecode();
+    pipelineStateStream.PS = pixelShader.GetBytecode();
     pipelineStateStream.DSVFormat = depthBufferFormat;
     pipelineStateStream.RTVFormats = rtvFormats;
     pipelineStateStream.SampleDesc = sampleDesc;
