@@ -2,7 +2,7 @@
 
 #include <DirectXMath.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 RenderTarget::RenderTarget()
     : m_Textures(AttachmentPoint::NumAttachmentPoints)

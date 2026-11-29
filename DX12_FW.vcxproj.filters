@@ -112,8 +112,8 @@
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui_widgets.cpp">
       <Filter>Src\3RD_Party\IMGUI</Filter>
     </ClCompile>
-    <ClCompile Include="Framework\3RD_Party\Helpers.cpp">
-      <Filter>Src\3RD_Party</Filter>
+    <ClCompile Include="Framework\Common\Helpers.cpp">
+      <Filter>Src\Common</Filter>
     </ClCompile>
     <ClCompile Include="Framework\3RD_Party\Timer\HighResolutionClock.cpp">
       <Filter>Src\3RD_Party\Timer</Filter>
@@ -276,11 +276,11 @@
     <ClInclude Include="Framework\3RD_Party\Threading\ThreadSafeQueue.h">
       <Filter>Src\3RD_Party\Threading</Filter>
     </ClInclude>
-    <ClInclude Include="Framework\3RD_Party\Defines.h">
-      <Filter>Src\3RD_Party</Filter>
+    <ClInclude Include="Framework\Common\Defines.h">
+      <Filter>Src\Common</Filter>
     </ClInclude>
-    <ClInclude Include="Framework\3RD_Party\Helpers.h">
-      <Filter>Src\3RD_Party</Filter>
+    <ClInclude Include="Framework\Common\Helpers.h">
+      <Filter>Src\Common</Filter>
     </ClInclude>
     <ClInclude Include="Framework\GUI.h">
       <Filter>Src</Filter>
@@ -337,6 +337,9 @@
     </Filter>
     <Filter Include="Src\Shaders">
       <UniqueIdentifier>{09e57aad-85e5-4d9a-ad83-77b7c45dae5f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Src\Common">
+      <UniqueIdentifier>{dacc7dad-a5df-4560-85e2-9e1bfc532e1d}</UniqueIdentifier>
     </Filter>
     <Filter Include="Src\3RD_Party">
       <UniqueIdentifier>{99611423-4dd3-410f-a251-6589a34ee26e}</UniqueIdentifier>

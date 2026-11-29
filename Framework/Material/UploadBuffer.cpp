@@ -2,7 +2,7 @@
 
 #include <Framework/Application.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 UploadBuffer::UploadBuffer(size_t pageSize)
     : m_PageSize(pageSize)

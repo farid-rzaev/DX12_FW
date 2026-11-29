@@ -9,7 +9,7 @@
 #include <wrl.h>
 using namespace Microsoft::WRL;
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 #include <Framework/3RD_Party/D3D/d3dx12.h>
 
 #include <Framework/ShaderCompiler/Shader.h>

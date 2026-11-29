@@ -13,7 +13,7 @@
 
 #pragma once
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 #define IMGUI_API DX12_FW_API
 

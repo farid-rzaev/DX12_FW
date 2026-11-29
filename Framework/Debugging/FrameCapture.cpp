@@ -3,7 +3,7 @@
 #include <Framework/Application.h>
 #include <Framework/CommandQueue.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 #include <External/DirectXTex/DirectXTex/DirectXTex.h>
 

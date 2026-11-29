@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 #include <Framework/Material/Mesh.h>
 #include <Framework/Material/Texture.h>
 #include "Framework/Material/Material.h"

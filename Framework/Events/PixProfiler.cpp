@@ -10,7 +10,7 @@
 #include <libloaderapi.h>
 
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 #include <Framework/Application.h>
 
 size_t PixProfiler::s_capture_cnt = 0;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 #include <d3d12.h>
 #include <dxgi1_6.h>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 #include <Framework/DescriptorAllocation.h>
 #include <Framework/Material/TextureUsage.h>

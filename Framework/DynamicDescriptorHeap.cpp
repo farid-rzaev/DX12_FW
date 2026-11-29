@@ -4,7 +4,7 @@
 #include <Framework/CommandList.h>
 #include <Framework/RootSignature.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 DynamicDescriptorHeap::DynamicDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE heapType, uint32_t numDescriptorsPerHeap)
     : m_DescriptorHeapType(heapType)

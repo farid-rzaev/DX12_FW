@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 #include "../CommandList.h"
 #include "VertexBuffer.h"
 #include "IndexBuffer.h"

@@ -3,7 +3,7 @@
 #include <Framework/ResourceStateTracker.h>
 #include <Framework/Application.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 // Each Texture caches one view per view description, keyed by this hash.
 namespace

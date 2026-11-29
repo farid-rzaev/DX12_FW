@@ -7,7 +7,7 @@
 #include <Framework/CommandQueue.h>
 #include <Framework/CommandList.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 #include <wrl.h>
 using namespace Microsoft::WRL;

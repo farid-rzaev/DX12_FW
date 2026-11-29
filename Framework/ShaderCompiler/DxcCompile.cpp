@@ -2,7 +2,7 @@
 
 #include <Framework/ShaderCompiler/ShaderUtils.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN

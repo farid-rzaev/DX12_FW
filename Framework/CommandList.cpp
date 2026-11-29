@@ -33,7 +33,7 @@
 // ------------------------------------------------------------------------------------------------------
 
 // Helpers
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 #include <DirectXMath.h>
 #include <External/DirectXTex/DirectXTex/DirectXTex.h>
 #include <algorithm>

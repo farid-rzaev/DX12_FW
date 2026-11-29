@@ -33,7 +33,7 @@
 
 #include <DirectXMath.h>
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 struct DX12_FW_API Material
 {

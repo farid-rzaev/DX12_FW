@@ -11,7 +11,7 @@
 #include <Framework/Stages/StageHotReload.h>
 #include <Framework/Stages/StageViews.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 #include <algorithm>
 #include <cstring>

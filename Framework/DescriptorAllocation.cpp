@@ -2,7 +2,7 @@
 #include "Application.h"
 #include "DescriptorAllocatorPage.h"
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 #include <assert.h>
 

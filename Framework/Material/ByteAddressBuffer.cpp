@@ -2,7 +2,7 @@
 
 #include <Framework/Application.h>
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 ByteAddressBuffer::ByteAddressBuffer(const std::wstring& name)
     : Buffer(name)

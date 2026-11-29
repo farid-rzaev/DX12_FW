@@ -3,7 +3,7 @@
 #include <Framework/Application.h>
 
 #include <Framework/3RD_Party/D3D/d3dx12.h>
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 ConstantBuffer::ConstantBuffer(const std::wstring& name)
     : Buffer(name)

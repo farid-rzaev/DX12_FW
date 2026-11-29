@@ -8,7 +8,7 @@
 #include <Framework/Window.h>
 
 // 3RD_Party - IMGUI
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 #include <Framework/3RD_Party/IMGUI/imgui_impl_win32.h>
 
 // External

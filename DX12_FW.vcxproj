@@ -114,7 +114,7 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
     </PostBuildEvent>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="Framework\3RD_Party\Helpers.cpp" />
+    <ClCompile Include="Framework\Common\Helpers.cpp" />
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui.cpp" />
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui_demo.cpp" />
     <ClCompile Include="Framework\3RD_Party\IMGUI\imgui_draw.cpp" />
@@ -163,8 +163,8 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="Framework\3RD_Party\D3D\d3dx12.h" />
-    <ClInclude Include="Framework\3RD_Party\Defines.h" />
-    <ClInclude Include="Framework\3RD_Party\Helpers.h" />
+    <ClInclude Include="Framework\Common\Defines.h" />
+    <ClInclude Include="Framework\Common\Helpers.h" />
     <ClInclude Include="Framework\3RD_Party\IMGUI\imconfig.h" />
     <ClInclude Include="Framework\3RD_Party\IMGUI\imgui.h" />
     <ClInclude Include="Framework\3RD_Party\IMGUI\imgui_impl_win32.h" />

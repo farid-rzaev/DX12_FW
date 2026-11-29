@@ -4,7 +4,7 @@
 
 #include "ByteAddressBuffer.h"
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 class Application;
 

@@ -1,6 +1,6 @@
 #include "Application.h"
 
-#include <Framework/3RD_Party/Helpers.h>
+#include <Framework/Common/Helpers.h>
 
 // Framework
 #include "DescriptorAllocator.h"

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 #define WIN32_LEAN_AND_MEAN
 #include <Windows.h>

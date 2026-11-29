@@ -33,7 +33,7 @@
 
 #include <DirectXMath.h>
 
-#include <Framework/3RD_Party/Defines.h>
+#include <Framework/Common/Defines.h>
 
 // When performing transformations on the camera, 
 // it is sometimes useful to express which space this 
