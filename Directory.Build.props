@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Imported automatically by every project under this folder (framework, samples, tools, External).
+
+  All projects put their output under $(SolutionDir)_Output and find each other's libraries there.
+  The solution (and Visual Studio) sets SolutionDir. A project built on its own - msbuild X.vcxproj,
+  and every project it references - would otherwise get its own folder as SolutionDir
+  (Microsoft.Cpp.Default.props), write a second _Output next to itself and link against stale libraries.
+-->
+<Project>
+  <PropertyGroup>
+    <SolutionDir Condition="'$(SolutionDir)' == '' or '$(SolutionDir)' == '*Undefined*'">$(MSBuildThisFileDirectory)</SolutionDir>
+  </PropertyGroup>
+</Project>
