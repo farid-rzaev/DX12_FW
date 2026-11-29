@@ -34,6 +34,7 @@ class Resource;
 //   - Set* throws for names the shader doesn't declare and for the wrong Set* kind.
 //   - TrySet* returns false for undeclared names (resources the compiler may strip).
 //   - Every declared resource must be bound before Draw/Dispatch - the command list checks it.
+//   - While a stage is bound, CommandList's manual root-binding calls (SetShaderResourceView, ...) throw.
 //
 // Edited HLSL is picked up while the application runs, see StageHotReload.
 // Set* calls silently ignore resources removed by shader edits (hot reload).

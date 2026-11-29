@@ -981,29 +981,41 @@ void CommandList::CopyTextureSubresource( Texture& texture, uint32_t firstSubres
 
 void CommandList::SetGraphicsDynamicConstantBuffer( uint32_t rootParameterIndex, size_t sizeInBytes, const void* bufferData )
 {
-    // Constant buffers must be 256-byte aligned.
-    auto heapAllococation = m_UploadBuffer->Allocate( sizeInBytes, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT );
-    memcpy( heapAllococation.CPU, bufferData, sizeInBytes );
-
-    m_d3d12CommandList->SetGraphicsRootConstantBufferView( rootParameterIndex, heapAllococation.GPU );
+    ThrowIfStageActive( __func__ );
+    SetDynamicConstantBuffer( false, rootParameterIndex, sizeInBytes, bufferData );
 }
 
 void CommandList::SetComputeDynamicConstantBuffer( uint32_t rootParameterIndex, size_t sizeInBytes, const void* bufferData )
+{
+    ThrowIfStageActive( __func__ );
+    SetDynamicConstantBuffer( true, rootParameterIndex, sizeInBytes, bufferData );
+}
+
+void CommandList::SetDynamicConstantBuffer( bool isCompute, uint32_t rootParameterIndex, size_t sizeInBytes, const void* bufferData )
 {
     // Constant buffers must be 256-byte aligned.
     auto heapAllocation = m_UploadBuffer->Allocate( sizeInBytes, D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT );
     memcpy( heapAllocation.CPU, bufferData, sizeInBytes );
 
-    m_d3d12CommandList->SetComputeRootConstantBufferView( rootParameterIndex, heapAllocation.GPU );
+    if ( isCompute )
+    {
+        m_d3d12CommandList->SetComputeRootConstantBufferView( rootParameterIndex, heapAllocation.GPU );
+    }
+    else
+    {
+        m_d3d12CommandList->SetGraphicsRootConstantBufferView( rootParameterIndex, heapAllocation.GPU );
+    }
 }
 
 void CommandList::SetGraphics32BitConstants( uint32_t rootParameterIndex, uint32_t numConstants, const void* constants )
 {
+    ThrowIfStageActive( __func__ );
     m_d3d12CommandList->SetGraphicsRoot32BitConstants( rootParameterIndex, numConstants, constants, 0 );
 }
 
 void CommandList::SetCompute32BitConstants( uint32_t rootParameterIndex, uint32_t numConstants, const void* constants )
 {
+    ThrowIfStageActive( __func__ );
     m_d3d12CommandList->SetComputeRoot32BitConstants( rootParameterIndex, numConstants, constants, 0 );
 }
 
@@ -1062,6 +1074,8 @@ void CommandList::SetDynamicIndexBuffer( size_t numIndicies, DXGI_FORMAT indexFo
 
 void CommandList::SetGraphicsDynamicStructuredBuffer( uint32_t slot, size_t numElements, size_t elementSize, const void* bufferData )
 {
+    ThrowIfStageActive( __func__ );
+
     size_t bufferSize = numElements * elementSize;
 
     auto heapAllocation = m_UploadBuffer->Allocate( bufferSize, elementSize );
@@ -1073,6 +1087,8 @@ void CommandList::SetGraphicsDynamicStructuredBuffer( uint32_t slot, size_t numE
 
 void CommandList::SetComputeDynamicStructuredBuffer( uint32_t slot, size_t numElements, size_t elementSize, const void* bufferData )
 {
+    ThrowIfStageActive( __func__ );
+
     size_t bufferSize = numElements * elementSize;
 
     auto heapAllocation = m_UploadBuffer->Allocate( bufferSize, elementSize );
@@ -1165,6 +1181,8 @@ void CommandList::SetShaderResourceView( uint32_t rootParameterIndex,
                                          UINT numSubresources,
                                          const D3D12_SHADER_RESOURCE_VIEW_DESC* srv)
 {
+    ThrowIfStageActive( __func__ );
+
     if (numSubresources < D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES)
     {
         for (uint32_t i = 0; i < numSubresources; ++i)
@@ -1190,6 +1208,8 @@ void CommandList::SetUnorderedAccessView( uint32_t rootParameterIndex,
                                           UINT numSubresources,
                                           const D3D12_UNORDERED_ACCESS_VIEW_DESC* uav)
 {
+    ThrowIfStageActive( __func__ );
+
     if ( numSubresources < D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES )
     {
         for ( uint32_t i = 0; i < numSubresources; ++i )
@@ -1391,6 +1411,15 @@ void CommandList::ClearActiveStage()
     m_ActiveStage       = nullptr;
     m_StageBindingDescs = nullptr;
     m_StageBindings.clear();
+}
+
+void CommandList::ThrowIfStageActive( const char* function ) const
+{
+    if ( m_ActiveStage )
+    {
+        throw std::runtime_error( std::string( "CommandList::" ) + function + ": PipelineStage '" + ToUtf8( m_ActiveStage->GetName() ) +
+                                  "' is bound. Use its Set* calls, or SetPipelineState / Set*RootSignature for a manual pipeline." );
+    }
 }
 
 void CommandList::RecordStageResource( uint32_t bindingIndex, ID3D12Resource* resource, const StageSubresourceRange& subresources,

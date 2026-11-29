@@ -71,6 +71,13 @@ void DynamicDescriptorHeap::StageDescriptors(uint32_t rootParameterIndex, uint32
         throw std::bad_alloc();
     }
 
+    // The cache still holds entries of earlier root signatures, so the size check below can't catch this.
+    if (((m_DescriptorTableBitMask >> rootParameterIndex) & 1) == 0)
+    {
+        throw std::invalid_argument("DynamicDescriptorHeap: root parameter " + std::to_string(rootParameterIndex) +
+                                    " is not a descriptor table of the current root signature.");
+    }
+
     DescriptorTableCache& descriptorTableCache = m_DescriptorTableCache[rootParameterIndex];
 
     // Check that the number of descriptors to copy does not exceed the number

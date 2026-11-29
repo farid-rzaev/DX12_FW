@@ -834,14 +834,7 @@ void PipelineStage::SetCBImpl(CommandList& commandList, const char* name, size_t
                                  "' (C++ " + std::to_string(sizeInBytes) + " bytes, HLSL " + std::to_string(slot.ByteSize) + " bytes).");
     }
 
-    if (m_IsCompute)
-    {
-        commandList.SetComputeDynamicConstantBuffer(slot.RootIndex, sizeInBytes, data);
-    }
-    else
-    {
-        commandList.SetGraphicsDynamicConstantBuffer(slot.RootIndex, sizeInBytes, data);
-    }
+    commandList.SetDynamicConstantBuffer(m_IsCompute, slot.RootIndex, sizeInBytes, data);
 
     commandList.m_StageBindings.at(slot.BindingIndex).Bound = true;
 }

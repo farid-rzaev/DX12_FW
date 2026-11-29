@@ -312,6 +312,14 @@ private:
     // PipelineStage drives binding validation through the Stage methods and members below.
     friend class PipelineStage;
 
+    // The manual root-binding calls (Set*DynamicConstantBuffer, Set*32BitConstants, Set*DynamicStructuredBuffer,
+    // SetShaderResourceView, SetUnorderedAccessView) are for manual pipelines only. While a PipelineStage is
+    // bound they would replace one of its bindings behind its validation, so they throw.
+    void ThrowIfStageActive( const char* function ) const;
+
+    // Upload data and bind it as a root CBV. Set*DynamicConstantBuffer without the check above; PipelineStage::SetCB uses it.
+    void SetDynamicConstantBuffer( bool isCompute, uint32_t rootParameterIndex, size_t sizeInBytes, const void* bufferData );
+
     void TrackResource(Microsoft::WRL::ComPtr<ID3D12Object> object);
     void TrackResource(const Resource& res);
 
