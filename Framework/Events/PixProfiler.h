@@ -19,6 +19,10 @@ public:
 	
 	bool Loaded() const;
 
+	// HUD: the capturer's overlay (FPS, capture hint) in the top-left corner, drawn over ImGui's menu bar. Hidden by default.
+	bool IsHudVisible() const { return m_hud_visible; }
+	void SetHudVisible(bool visible);
+
 	// GPU trace
 	void BeginGpuTraceCapture();
 	void EndGpuTraceCapture();
@@ -30,8 +34,8 @@ public:
 private:
 	HMODULE m_gpu_capturer		= nullptr;
 	bool    m_begin_capturing	= false;
+	bool    m_hud_visible		= false;
 
-	static const bool	s_enable_pix_hud = true;
 	static size_t		s_capture_cnt;
 };
 

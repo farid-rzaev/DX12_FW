@@ -683,10 +683,6 @@ void Sample4::OnUpdate()
     {
         g_FPS = frameCount / totalTime;
 
-        char buffer[512];
-        sprintf_s(buffer, "FPS: %f\n", g_FPS);
-        OutputDebugStringA(buffer);
-
         frameCount = 0;
         totalTime = 0.0;
     }

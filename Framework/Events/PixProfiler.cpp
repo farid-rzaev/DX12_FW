@@ -48,14 +48,7 @@ PixProfiler::PixProfiler()
 	}
 	#endif
 
-	if (s_enable_pix_hud)
-	{
-		PIXSetHUDOptions(PIX_HUD_SHOW_ON_ALL_WINDOWS);
-	}
-	else
-	{
-		PIXSetHUDOptions(PIX_HUD_SHOW_ON_NO_WINDOWS);
-	}
+	SetHudVisible(m_hud_visible);
 
 #endif
 }
@@ -86,6 +79,18 @@ PixProfiler::~PixProfiler()
 bool PixProfiler::Loaded() const
 {
 	return m_gpu_capturer != 0;
+}
+
+void PixProfiler::SetHudVisible(bool visible)
+{
+	m_hud_visible = visible;
+
+	if (!Loaded())
+	{
+		return;
+	}
+
+	PIXSetHUDOptions(visible ? PIX_HUD_SHOW_ON_ALL_WINDOWS : PIX_HUD_SHOW_ON_NO_WINDOWS);
 }
 
 

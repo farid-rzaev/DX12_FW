@@ -534,10 +534,6 @@ void Sample8::OnUpdate()
     {
         g_FPS = frameCount / totalTime;
 
-        char buffer[512];
-        sprintf_s(buffer, "FPS: %f\n", g_FPS);
-        OutputDebugStringA(buffer);
-
         frameCount = 0;
         totalTime = 0.0;
     }
@@ -719,6 +715,14 @@ void Sample8::OnGUI()
             if (ImGui::MenuItem("Full screen", "Alt+Enter", &fullscreen) )
             {
                 app.SetFullscreen(fullscreen);
+            }
+
+            // Only Debug builds load the PIX capturer, so the item is greyed out in Release.
+            PixProfiler& pix = app.GetPixProfiler();
+            bool pixHud = pix.IsHudVisible();
+            if (ImGui::MenuItem("PIX HUD", nullptr, &pixHud, pix.Loaded()))
+            {
+                pix.SetHudVisible(pixHud);
             }
 
             ImGui::EndMenu();
