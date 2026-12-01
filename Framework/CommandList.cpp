@@ -1,6 +1,6 @@
 #include "CommandList.h"
 
-#include "Application.h"
+#include "Device.h"
 #include "CommandQueue.h"
 
 // Resource
@@ -39,6 +39,8 @@
 #include <algorithm>
 #include <filesystem>
 #include <stdexcept>
+
+using Microsoft::WRL::ComPtr;
 
 namespace
 {
@@ -91,15 +93,15 @@ namespace
 std::map<std::wstring, ID3D12Resource* > CommandList::ms_TextureCache;
 std::mutex CommandList::ms_TextureCacheMutex;
 
-CommandList::CommandList(D3D12_COMMAND_LIST_TYPE type)
-    : m_Application(Application::Get())
-    , m_d3d12CommandListType(type)
+CommandList::CommandList(Device& device, D3D12_COMMAND_LIST_TYPE type)
+    : m_d3d12CommandListType(type)
+    , m_Device(device)
 {
-    auto device = m_Application.GetDevice();
+    ID3D12Device5* d3d12Device = m_Device.GetD3D12Device();
 
-    ThrowIfFailed( device->CreateCommandAllocator( m_d3d12CommandListType, IID_PPV_ARGS( &m_d3d12CommandAllocator ) ) );
+    ThrowIfFailed( d3d12Device->CreateCommandAllocator( m_d3d12CommandListType, IID_PPV_ARGS( &m_d3d12CommandAllocator ) ) );
 
-    ThrowIfFailed( device->CreateCommandList( 0, m_d3d12CommandListType, m_d3d12CommandAllocator.Get(), nullptr, IID_PPV_ARGS( &m_d3d12CommandList ) ) );
+    ThrowIfFailed( d3d12Device->CreateCommandList( 0, m_d3d12CommandListType, m_d3d12CommandAllocator.Get(), nullptr, IID_PPV_ARGS( &m_d3d12CommandList ) ) );
 
     m_UploadBuffer = std::make_unique<UploadBuffer>();
 
@@ -220,7 +222,7 @@ void CommandList::ResolveSubresource( Resource& dstRes, const Resource& srcRes, 
 
 void CommandList::CopyBuffer( Buffer& buffer, size_t numElements, size_t elementSize, const void* bufferData, D3D12_RESOURCE_FLAGS flags )
 {
-    auto device = m_Application.GetDevice();
+    ID3D12Device5* device = m_Device.GetD3D12Device();
 
     size_t bufferSize = numElements * elementSize;
 
@@ -387,7 +389,7 @@ void CommandList::LoadTextureFromFile( Texture& texture, const std::wstring& fil
                 break;
         }
 
-        auto device = m_Application.GetDevice();
+        ID3D12Device5* device = m_Device.GetD3D12Device();
         Microsoft::WRL::ComPtr<ID3D12Resource> textureResource;
 
         const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
@@ -440,13 +442,13 @@ void CommandList::GenerateMips( Texture& texture )
     {
         if ( !m_ComputeCommandList )
         {
-            m_ComputeCommandList = m_Application.GetCommandQueue( D3D12_COMMAND_LIST_TYPE_COMPUTE )->GetCommandList();
+            m_ComputeCommandList = m_Device.GetQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE).GetCommandList();
         }
         m_ComputeCommandList->GenerateMips( texture );
         return;
     }
 
-    PixProfiler& profiler = m_Application.GetPixProfiler();
+    PixProfiler& profiler = m_Device.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"GenerateMips");
     {
         auto resource = texture.GetD3D12Resource();
@@ -481,7 +483,7 @@ void CommandList::GenerateMips( Texture& texture )
         if ( !texture.CheckUAVSupport() || 
            ( resourceDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS ) == 0 )
         {
-            auto device = m_Application.GetDevice();
+            ID3D12Device5* device = m_Device.GetD3D12Device();
 
             // Describe an alias resource that is used to copy the original texture.
             auto aliasDesc = resourceDesc;
@@ -577,7 +579,7 @@ void CommandList::GenerateMips( Texture& texture )
 
 void CommandList::GenerateMips_UAV( Texture& texture, DXGI_FORMAT format )
 {
-    PixProfiler& profiler = m_Application.GetPixProfiler();
+    PixProfiler& profiler = m_Device.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"GenerateMips_UAV");
     {
         const PipelineStage& stage = GetComputeStage( m_GenerateMipsStage, L"GenerateMips", L"GenerateMips_CS.hlsl" );
@@ -676,16 +678,16 @@ void CommandList::PanoToCubemap(const Texture& inPanoTexture, Texture& outCubema
     {
         if (!m_ComputeCommandList)
         {
-            m_ComputeCommandList = m_Application.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE)->GetCommandList();
+            m_ComputeCommandList = m_Device.GetQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE).GetCommandList();
         }
         m_ComputeCommandList->PanoToCubemap(inPanoTexture, outCubemapTexture);
         return;
     }
 
-    PixProfiler& profiler = m_Application.GetPixProfiler();
+    PixProfiler& profiler = m_Device.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"PanoToCubemap");
     {
-        auto device = m_Application.GetDevice();
+        ID3D12Device5* device = m_Device.GetD3D12Device();
 
         auto cubemapResource = outCubemapTexture.GetD3D12Resource();
         if (!cubemapResource) return;
@@ -781,13 +783,13 @@ void CommandList::EnvToIrradianceCubemap(const Texture& inCubemapTexture, const 
     {
         if (!m_ComputeCommandList)
         {
-            m_ComputeCommandList = m_Application.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE)->GetCommandList();
+            m_ComputeCommandList = m_Device.GetQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE).GetCommandList();
         }
         m_ComputeCommandList->EnvToIrradianceCubemap(inCubemapTexture, outIrradianceTexture);
         return;
     }
 
-    PixProfiler& profiler = m_Application.GetPixProfiler();
+    PixProfiler& profiler = m_Device.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"EnvToIrradianceCubemap");
     {
         const PipelineStage& stage = GetComputeStage( m_EnvToIrradianceCubemapStage, L"EnvToIrradianceCubemap", L"IBL/IBL_IrradianceConv_CS.hlsl" );
@@ -824,13 +826,13 @@ void CommandList::EnvToSpecularPrefilterCubemap(const Texture& inCubemapTexture,
     {
         if (!m_ComputeCommandList)
         {
-            m_ComputeCommandList = m_Application.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE)->GetCommandList();
+            m_ComputeCommandList = m_Device.GetQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE).GetCommandList();
         }
         m_ComputeCommandList->EnvToSpecularPrefilterCubemap(inCubemapTexture, outSpecularPrefilterTexture);
         return;
     }
 
-    PixProfiler& profiler = m_Application.GetPixProfiler();
+    PixProfiler& profiler = m_Device.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"EnvToSpecularPrefilterCubemap");
     {
         auto pCubemapResource = outSpecularPrefilterTexture.GetD3D12Resource();
@@ -886,13 +888,13 @@ void CommandList::BrdfLut(const Texture& outBrdfLutTexture)
     {
         if (!m_ComputeCommandList)
         {
-            m_ComputeCommandList = m_Application.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE)->GetCommandList();
+            m_ComputeCommandList = m_Device.GetQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE).GetCommandList();
         }
         m_ComputeCommandList->BrdfLut(outBrdfLutTexture);
         return;
     }
 
-    PixProfiler& profiler = m_Application.GetPixProfiler();
+    PixProfiler& profiler = m_Device.GetPixProfiler();
     PIX_SCOPE_MARKER(profiler, m_d3d12CommandList.Get(), L"BRDF LUT");
     {
         const PipelineStage& stage = GetComputeStage( m_BrdfLutStage, L"BrdfLut", L"IBL/IBL_BRDF_LUT_CS.hlsl" );
@@ -926,7 +928,7 @@ void CommandList::ClearDepthStencilTexture( const Texture& texture, D3D12_CLEAR_
 
 void CommandList::CopyTextureSubresource( Texture& texture, uint32_t firstSubresource, uint32_t numSubresources, D3D12_SUBRESOURCE_DATA* subresourceData )
 {
-    auto device = m_Application.GetDevice();
+    ID3D12Device5* device = m_Device.GetD3D12Device();
     auto destinationResource = texture.GetD3D12Resource();
 
     if ( destinationResource )

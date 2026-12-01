@@ -1,9 +1,18 @@
 #include "Texture.h"
 
 #include <Framework/ResourceStateTracker.h>
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 
 #include <Framework/Common/Helpers.h>
+
+// The min/max macros of Windows.h conflict with std::min and std::max.
+#if defined(min)
+#undef min
+#endif
+#if defined(max)
+#undef max
+#endif
+#include <algorithm>
 
 // Each Texture caches one view per view description, keyed by this hash.
 namespace
@@ -211,7 +220,7 @@ void Texture::Resize(uint32_t width, uint32_t height, uint32_t depthOrArraySize 
         resDesc.Height = std::max( height, 1u );
         resDesc.DepthOrArraySize = depthOrArraySize;
 
-        auto device = Application::Get().GetDevice();
+        ID3D12Device5* device = Device::Get().GetD3D12Device();
 
         const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
         ThrowIfFailed( device->CreateCommittedResource(
@@ -295,20 +304,19 @@ void Texture::CreateViews()
         return;
     }
 
-    auto& app   = Application::Get();
-    auto device = app.GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     CD3DX12_RESOURCE_DESC desc(m_d3d12Resource->GetDesc());
 
     if ((desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET) != 0 && CheckRTVSupport())
     {
-        m_RenderTargetView = app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        m_RenderTargetView = Device::Get().AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
         device->CreateRenderTargetView(m_d3d12Resource.Get(), nullptr, m_RenderTargetView.GetDescriptorHandle());
     }
 
     if ((desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) != 0)
     {
-        m_DepthStencilView = app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
+        m_DepthStencilView = Device::Get().AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_DSV);
 
         // R32_TYPELESS cannot be used directly as DRV — resolve it to D32_FLOAT.
         if (desc.Format == DXGI_FORMAT_R32_TYPELESS)
@@ -352,10 +360,9 @@ void Texture::CreateViews()
 
 DescriptorAllocation Texture::CreateShaderResourceView(const D3D12_SHADER_RESOURCE_VIEW_DESC* srvDesc) const
 {
-    auto& app = Application::Get();
-    auto device = app.GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
-    auto srv = app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    auto srv = Device::Get().AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
     device->CreateShaderResourceView(m_d3d12Resource.Get(), srvDesc, srv.GetDescriptorHandle() );
 
@@ -364,10 +371,9 @@ DescriptorAllocation Texture::CreateShaderResourceView(const D3D12_SHADER_RESOUR
 
 DescriptorAllocation Texture::CreateUnorderedAccessView(const D3D12_UNORDERED_ACCESS_VIEW_DESC* uavDesc) const
 {
-    auto& app = Application::Get();
-    auto device = app.GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
-    auto uav = app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    auto uav = Device::Get().AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
 
     device->CreateUnorderedAccessView(m_d3d12Resource.Get(), nullptr, uavDesc, uav.GetDescriptorHandle());
 

@@ -127,6 +127,7 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
     <ClCompile Include="Framework\DescriptorAllocation.cpp" />
     <ClCompile Include="Framework\DescriptorAllocator.cpp" />
     <ClCompile Include="Framework\DescriptorAllocatorPage.cpp" />
+    <ClCompile Include="Framework\Device.cpp" />
     <ClCompile Include="Framework\DeviceCaps.cpp" />
     <ClCompile Include="Framework\DynamicDescriptorHeap.cpp" />
     <ClCompile Include="Framework\Events\PixProfiler.cpp" />
@@ -217,6 +218,7 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
     <ClInclude Include="Framework\Stages\StageHotReload.h" />
     <ClInclude Include="Framework\Stages\StageBindingState.h" />
     <ClInclude Include="Framework\Stages\StageViews.h" />
+    <ClInclude Include="Framework\Device.h" />
     <ClInclude Include="Framework\DeviceCaps.h" />
     <ClInclude Include="Framework\Debugging\FatalError.h" />
     <ClInclude Include="Framework\Debugging\FrameCapture.h" />

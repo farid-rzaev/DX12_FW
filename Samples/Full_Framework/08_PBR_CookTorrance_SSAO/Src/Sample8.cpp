@@ -238,11 +238,11 @@ bool Sample8::LoadContent()
     auto& app = Application::Get();
     auto  device = app.GetDevice();
 
-    auto  copyCommandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
-    auto  copyCommandList = copyCommandQueue->GetCommandList();
+    auto& copyCommandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
+    auto  copyCommandList = copyCommandQueue.GetCommandList();
 
-    auto  computeCommandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
-    auto  computeCommandList = computeCommandQueue->GetCommandList();
+    auto& computeCommandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
+    auto  computeCommandList = computeCommandQueue.GetCommandList();
 
     // Set solution dir as current working dirrectory
     std::wstring exePath = GetExePath();
@@ -465,14 +465,14 @@ bool Sample8::LoadContent()
     PixProfiler& profiler = Application::Get().GetPixProfiler();
     PIX_BEGIN_GPU_CAPTURE(profiler, g_CaptureGPUTraceOnLoadAssets);
     {
-        auto fenceValue = copyCommandQueue->ExecuteCommandList(copyCommandList);
-        copyCommandQueue->WaitForFenceValue(fenceValue);
+        auto fenceValue = copyCommandQueue.ExecuteCommandList(copyCommandList);
+        copyCommandQueue.WaitForFenceValue(fenceValue);
         
-        fenceValue = computeCommandQueue->ExecuteCommandList(computeCommandList);
-        computeCommandQueue->WaitForFenceValue(fenceValue);
+        fenceValue = computeCommandQueue.ExecuteCommandList(computeCommandList);
+        computeCommandQueue.WaitForFenceValue(fenceValue);
 
 	    // Wait for Compute queue to finish the cubemap generation before we start rendering.
-        //copyCommandQueue->Flush();
+        //copyCommandQueue.Flush();
     }
     PIX_END_GPU_CAPTURE(profiler, g_CaptureGPUTraceOnLoadAssets);
 
@@ -882,8 +882,8 @@ void Sample8::OnRender()
     Game::OnRender();
 
     auto& app = Application::Get();
-    auto commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-    auto commandList = commandQueue->GetCommandList();
+    auto& commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+    auto commandList = commandQueue.GetCommandList();
     PixProfiler& profiler = app.GetPixProfiler();
 
 
@@ -941,7 +941,7 @@ void Sample8::OnRender()
     }
 
 	// 5. Execute the command list.
-    commandQueue->ExecuteCommandList(commandList);
+    commandQueue.ExecuteCommandList(commandList);
 
     // 6. Render GUI.
     OnGUI();

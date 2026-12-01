@@ -40,6 +40,9 @@
     <ClCompile Include="Framework\ShaderCompiler\ShaderUtils.cpp">
       <Filter>Src\ShaderCompiler</Filter>
     </ClCompile>
+    <ClCompile Include="Framework\Device.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Framework\DeviceCaps.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -182,6 +185,9 @@
     </ClInclude>
     <ClInclude Include="Framework\ShaderCompiler\ShaderUtils.h">
       <Filter>Src\ShaderCompiler</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\Device.h">
+      <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Framework\DeviceCaps.h">
       <Filter>Src</Filter>

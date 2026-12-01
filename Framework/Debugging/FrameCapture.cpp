@@ -1,6 +1,6 @@
 #include "FrameCapture.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/CommandQueue.h>
 
 #include <Framework/Common/Helpers.h>
@@ -135,7 +135,7 @@ void FrameCapture::CaptureAndExit(ID3D12Resource* backBuffer)
 	do
 	{
 		// CaptureTexture reads the resource on the direct queue, so everything the frame submitted must be finished first.
-		Application::Get().Flush();
+		Device::Get().Flush();
 
 		// WIC needs COM. A sample may already have initialised it in another mode.
 		step = L"CoInitializeEx";
@@ -150,7 +150,7 @@ void FrameCapture::CaptureAndExit(ID3D12Resource* backBuffer)
 		step = L"CaptureTexture";
 		DirectX::ScratchImage image;
 		hr = DirectX::CaptureTexture(
-			Application::Get().GetCommandQueue()->GetD3D12CommandQueue().Get(),
+			Device::Get().GetQueue(D3D12_COMMAND_LIST_TYPE_DIRECT).GetD3D12CommandQueue().Get(),
 			backBuffer, false, image,
 			D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_PRESENT);
 		if (FAILED(hr)) break;

@@ -21,6 +21,7 @@ struct DX12_FW_API DeviceCaps
     D3D_ROOT_SIGNATURE_VERSION  RootSignatureVersion = D3D_ROOT_SIGNATURE_VERSION_1_0;
     D3D12_RESOURCE_BINDING_TIER ResourceBindingTier  = D3D12_RESOURCE_BINDING_TIER_1;
     D3D12_RAYTRACING_TIER       RaytracingTier       = D3D12_RAYTRACING_TIER_NOT_SUPPORTED;
+    bool                        TearingSupported     = false;   // From DXGI, not D3D12: see QueryTearingSupport (Device.cpp).
 
     // RayQuery from any shader stage (DXR 1.1). Not required until Stage 9.
     bool SupportsInlineRaytracing() const { return RaytracingTier >= D3D12_RAYTRACING_TIER_1_1; }

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/Material/Resource.h>
 #include <Framework/Material/StructuredBuffer.h>
 #include <Framework/Stages/StageBindingState.h>
@@ -58,8 +58,7 @@ namespace StageViews
         auto iter = planeCounts.find(format);
         if (iter == planeCounts.end())
         {
-            auto device = Application::Get().GetDevice();
-            iter = planeCounts.emplace(format, D3D12GetFormatPlaneCount(device.Get(), format)).first;
+            iter = planeCounts.emplace(format, D3D12GetFormatPlaneCount(Device::Get().GetD3D12Device(), format)).first;
         }
         return iter->second;
     }

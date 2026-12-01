@@ -1,5 +1,5 @@
 #include "DescriptorAllocation.h"
-#include "Application.h"
+#include "Device.h"
 #include "DescriptorAllocatorPage.h"
 
 #include <Framework/Common/Helpers.h>
@@ -58,7 +58,7 @@ void DescriptorAllocation::Free()
 {
     if ( !IsNull() && m_Page )
     {
-        m_Page->Free( std::move( *this ), Application::Get().GetFrameCount() );
+        m_Page->Free( std::move( *this ), Device::Get().GetFrameNumber() );
         
         m_Descriptor.ptr = 0;
         m_NumHandles = 0;

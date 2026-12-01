@@ -1,6 +1,6 @@
 #include "DynamicDescriptorHeap.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/CommandList.h>
 #include <Framework/RootSignature.h>
 
@@ -15,7 +15,7 @@ DynamicDescriptorHeap::DynamicDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE heapType
     , m_CurrentGPUDescriptorHandle(D3D12_DEFAULT)
     , m_NumFreeHandles(0)
 {
-    m_DescriptorHandleIncrementSize = Application::Get().GetDescriptorHandleIncrementSize(heapType);
+    m_DescriptorHandleIncrementSize = Device::Get().GetDescriptorHandleIncrementSize(heapType);
 
     // Allocate space for staging CPU visible descriptors.
     m_DescriptorHandleCache = std::make_unique<D3D12_CPU_DESCRIPTOR_HANDLE[]>(m_NumDescriptorsPerHeap);
@@ -132,7 +132,7 @@ Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> DynamicDescriptorHeap::RequestDescr
 
 Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> DynamicDescriptorHeap::CreateDescriptorHeap()
 {
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     D3D12_DESCRIPTOR_HEAP_DESC descriptorHeapDesc = {};
     descriptorHeapDesc.Type = m_DescriptorHeapType;
@@ -152,7 +152,7 @@ void DynamicDescriptorHeap::CommitStagedDescriptors(CommandList& commandList, st
 
     if ( numDescriptorsToCommit > 0 )
     {
-        auto device = Application::Get().GetDevice();
+        ID3D12Device5* device = Device::Get().GetD3D12Device();
         auto d3d12GraphicsCommandList = commandList.GetGraphicsCommandList().Get();
         assert(d3d12GraphicsCommandList != nullptr);
 
@@ -232,7 +232,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE DynamicDescriptorHeap::CopyDescriptor(CommandList& c
         m_StaleDescriptorTableBitMask = m_DescriptorTableBitMask;
     }
 
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     D3D12_GPU_DESCRIPTOR_HANDLE hGPU = m_CurrentGPUDescriptorHandle;
     device->CopyDescriptorsSimple(1, m_CurrentCPUDescriptorHandle, cpuDescriptor, m_DescriptorHeapType);

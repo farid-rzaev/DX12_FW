@@ -1,6 +1,6 @@
 #include "RootSignature.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 
 #include <Framework/Common/Helpers.h>
 #include <assert.h>
@@ -59,7 +59,7 @@ void RootSignature::SetRootSignatureDesc(
     // Make sure any previously allocated root signature description is cleaned up first.
     Destroy();
 
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     UINT numParameters = rootSignatureDesc.NumParameters;
     D3D12_ROOT_PARAMETER1* pParameters = numParameters > 0 ? new D3D12_ROOT_PARAMETER1[numParameters] : nullptr;

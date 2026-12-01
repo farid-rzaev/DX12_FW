@@ -1,13 +1,13 @@
 #include "DescriptorAllocatorPage.h"
 
-#include "Application.h"
+#include "Device.h"
 #include <Framework/Common/Helpers.h>
 
 DescriptorAllocatorPage::DescriptorAllocatorPage( D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t numDescriptors )
     : m_HeapType( type )
     , m_NumDescriptorsInHeap( numDescriptors )
 {
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     D3D12_DESCRIPTOR_HEAP_DESC heapDesc = {};
     heapDesc.Type = m_HeapType;

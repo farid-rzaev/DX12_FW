@@ -6,7 +6,6 @@
 
 #include <Framework/3RD_Party/D3D/d3dx12.h>
 
-class Application;
 
 class DX12_FW_API ByteAddressBuffer : public Buffer
 {

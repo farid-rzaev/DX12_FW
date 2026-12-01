@@ -1,8 +1,9 @@
 #include "UploadBuffer.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 
 #include <Framework/Common/Helpers.h>
+#include <Framework/3RD_Party/D3D/d3dx12.h>
 
 UploadBuffer::UploadBuffer(size_t pageSize)
     : m_PageSize(pageSize)
@@ -65,7 +66,7 @@ UploadBuffer::Page::Page(size_t sizeInBytes)
     , m_CPUPtr(nullptr)
     , m_GPUPtr(D3D12_GPU_VIRTUAL_ADDRESS(0))
 {
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     const CD3DX12_HEAP_PROPERTIES uploadHeap(D3D12_HEAP_TYPE_UPLOAD);
     const CD3DX12_RESOURCE_DESC   uploadDesc = CD3DX12_RESOURCE_DESC::Buffer(m_PageSize);

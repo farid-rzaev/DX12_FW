@@ -1,16 +1,14 @@
 #include "ByteAddressBuffer.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 
 #include <Framework/Common/Helpers.h>
 
 ByteAddressBuffer::ByteAddressBuffer(const std::wstring& name)
     : Buffer(name)
 {
-    auto& app = Application::Get();
-
-    m_SRV = app.AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
-    m_UAV = app.AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
+    m_SRV = Device::Get().AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
+    m_UAV = Device::Get().AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
 }
 
 ByteAddressBuffer::ByteAddressBuffer(const D3D12_RESOURCE_DESC& resDesc,
@@ -21,7 +19,7 @@ ByteAddressBuffer::ByteAddressBuffer(const D3D12_RESOURCE_DESC& resDesc,
 
 void ByteAddressBuffer::CreateViews( size_t numElements, size_t elementSize )
 {
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     // Make sure buffer size is aligned to 4 bytes.
     m_BufferSize = Math::AlignUp(numElements * elementSize, 4);

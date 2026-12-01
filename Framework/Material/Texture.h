@@ -11,7 +11,6 @@
 #include <mutex>
 #include <unordered_map>
 
-class Application;
 
 class DX12_FW_API Texture : public Resource
 {

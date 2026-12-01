@@ -9,13 +9,14 @@
 #include <memory>	// shared_ptr
 #include <queue>
 
-class Application;
 class CommandList;
+class Device;
 
 class DX12_FW_API CommandQueue
 {
 public:
-	CommandQueue(D3D12_COMMAND_LIST_TYPE type);
+	// Created and owned by the Device.
+	CommandQueue(Device& device, D3D12_COMMAND_LIST_TYPE type);
 	~CommandQueue();
 
 	uint64_t Signal();
@@ -45,6 +46,8 @@ private /*helpers*/:
 	using CommandListEntry = std::tuple<uint64_t, std::shared_ptr<CommandList>>;
 
 private /*main*/:
+
+	Device&											m_Device;
 
 	// CommandQueue
 	D3D12_COMMAND_LIST_TYPE							m_CommandListType;

@@ -1,6 +1,6 @@
 #include "PipelineStage.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/CommandList.h>
 #include <Framework/DynamicDescriptorHeap.h>
 #include <Framework/Material/Resource.h>
@@ -271,7 +271,7 @@ namespace
     public:
         D3D12MessageCollector()
         {
-            if (FAILED(Application::Get().GetDevice().As(&m_InfoQueue)))
+            if (FAILED(Device::Get().GetD3D12Device()->QueryInterface(IID_PPV_ARGS(&m_InfoQueue))))
             {
                 return;
             }
@@ -590,7 +590,7 @@ std::unique_ptr<PipelineStage::Pipeline> PipelineStage::BuildPipeline(const Grap
     stream.DSVFormat             = desc.Depth.Format;
     stream.RTVFormats            = rtvFormats;
 
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     D3D12_PIPELINE_STATE_STREAM_DESC streamDesc = { sizeof(PipelineStateStream), &stream };
     ThrowIfFailed(device->CreatePipelineState(&streamDesc, IID_PPV_ARGS(&pipeline->State)),
@@ -620,7 +620,7 @@ std::unique_ptr<PipelineStage::Pipeline> PipelineStage::BuildPipeline(const Comp
     stream.pRootSignature = pipeline->Signature.GetRootSignature().Get();
     stream.CS             = CD3DX12_SHADER_BYTECODE(cs.GetBytecode());
 
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     D3D12_PIPELINE_STATE_STREAM_DESC streamDesc = { sizeof(PipelineStateStream), &stream };
     ThrowIfFailed(device->CreatePipelineState(&streamDesc, IID_PPV_ARGS(&pipeline->State)),
@@ -737,7 +737,7 @@ void PipelineStage::BuildRootSignature(const std::wstring& name, const std::vect
                                       (UINT)staticSamplers.size(), staticSamplers.data(), flags);
 
     // SetRootSignatureDesc deep-copies parameters, ranges and samplers.
-    pipeline.Signature.SetRootSignatureDesc(rootSignatureDescription.Desc_1_1, Application::Get().GetDeviceCaps().RootSignatureVersion);
+    pipeline.Signature.SetRootSignatureDesc(rootSignatureDescription.Desc_1_1, Device::Get().GetCaps().RootSignatureVersion);
     pipeline.Signature.GetRootSignature()->SetName(name.c_str());
 }
 
@@ -1078,9 +1078,9 @@ void PipelineStage::UploadAndSetSRVImpl(CommandList& commandList, const char* na
 D3D12_CPU_DESCRIPTOR_HANDLE PipelineStage::CreateTransientSRV(CommandList& commandList, ID3D12Resource* resource,
                                                               const D3D12_SHADER_RESOURCE_VIEW_DESC& srvDesc) const
 {
-    auto& app        = Application::Get();
-    auto  descriptor = app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    app.GetDevice()->CreateShaderResourceView(resource, &srvDesc, descriptor.GetDescriptorHandle());
+    Device& device     = Device::Get();
+    auto    descriptor = device.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device.GetD3D12Device()->CreateShaderResourceView(resource, &srvDesc, descriptor.GetDescriptorHandle());
 
     const D3D12_CPU_DESCRIPTOR_HANDLE handle = descriptor.GetDescriptorHandle();
     commandList.m_StageDescriptors.push_back(std::move(descriptor));
@@ -1090,9 +1090,9 @@ D3D12_CPU_DESCRIPTOR_HANDLE PipelineStage::CreateTransientSRV(CommandList& comma
 D3D12_CPU_DESCRIPTOR_HANDLE PipelineStage::CreateTransientUAV(CommandList& commandList, ID3D12Resource* resource,
                                                               const D3D12_UNORDERED_ACCESS_VIEW_DESC& uavDesc) const
 {
-    auto& app        = Application::Get();
-    auto  descriptor = app.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    app.GetDevice()->CreateUnorderedAccessView(resource, nullptr, &uavDesc, descriptor.GetDescriptorHandle());
+    Device& device     = Device::Get();
+    auto    descriptor = device.AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    device.GetD3D12Device()->CreateUnorderedAccessView(resource, nullptr, &uavDesc, descriptor.GetDescriptorHandle());
 
     const D3D12_CPU_DESCRIPTOR_HANDLE handle = descriptor.GetDescriptorHandle();
     commandList.m_StageDescriptors.push_back(std::move(descriptor));

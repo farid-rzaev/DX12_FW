@@ -11,7 +11,7 @@
 
 
 #include <Framework/Common/Helpers.h>
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 
 size_t PixProfiler::s_capture_cnt = 0;
 
@@ -110,7 +110,7 @@ void PixProfiler::BeginGpuTraceCapture()
 	auto genOutputFileName = [](const std::wstring& prefix) -> std::wstring
 		{
 			std::wstring outputName = prefix;
-			outputName += L"_f" + std::to_wstring(Application::Get().GetFrameCount());
+			outputName += L"_f" + std::to_wstring(Device::Get().GetFrameNumber());
 			outputName += L"_t" + std::to_wstring(GetTickCount64());
 			outputName += L"_#" + std::to_wstring(s_capture_cnt++);
 			outputName += L".wpix";

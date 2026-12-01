@@ -16,7 +16,6 @@
 #include <queue>
 #include <functional>
 
-class Application;
 class CommandList;
 class RootSignature;
 

@@ -1,6 +1,6 @@
 #include "Mesh.h"
 
-#include "../Application.h"
+#include <Framework/Device.h>
 
 #include <stdexcept>
 

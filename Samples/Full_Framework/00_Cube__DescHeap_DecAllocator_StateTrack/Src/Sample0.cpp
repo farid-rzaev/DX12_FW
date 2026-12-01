@@ -170,8 +170,8 @@ void Sample0::OnRender()
 	Game::OnRender();
 	double totalRenderTime = Game::GetRenderTotalSecond();
 
-	auto commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-	auto commandList = commandQueue->GetCommandList();
+	auto& commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+	auto commandList = commandQueue.GetCommandList();
 	auto d3dCommandList = commandList->GetGraphicsCommandList();
 
 	m_CurrentBackBufferIndex = Application::Get().GetCurrentBackbufferIndex();
@@ -219,10 +219,10 @@ void Sample0::OnRender()
 		TransitionResource(d3dCommandList, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 
 		// Execute
-		m_FenceValues[m_CurrentBackBufferIndex] = commandQueue->ExecuteCommandList(commandList);
+		m_FenceValues[m_CurrentBackBufferIndex] = commandQueue.ExecuteCommandList(commandList);
 
 		m_CurrentBackBufferIndex = Application::Get().Present();
-		commandQueue->WaitForFenceValue(m_FenceValues[m_CurrentBackBufferIndex]);
+		commandQueue.WaitForFenceValue(m_FenceValues[m_CurrentBackBufferIndex]);
 	}
 }
 
@@ -256,8 +256,8 @@ bool Sample0::LoadContent()
 	SetWorkingDirToSolutionDir(exePath);
 
 	auto device = Application::Get().GetDevice();
-	auto commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
-	auto commandList = commandQueue->GetCommandList();
+	auto& commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
+	auto commandList = commandQueue.GetCommandList();
 
 	// Upload vertex buffer data.
 	ComPtr<ID3D12Resource> intermediateVertexBuffer;
@@ -360,8 +360,8 @@ bool Sample0::LoadContent()
 	};
 	ThrowIfFailed(device->CreatePipelineState(&pipelineStateStreamDesc, IID_PPV_ARGS(&m_PipelineState)));
 
-	auto fenceValue = commandQueue->ExecuteCommandList(commandList);
-	commandQueue->WaitForFenceValue(fenceValue);
+	auto fenceValue = commandQueue.ExecuteCommandList(commandList);
+	commandQueue.WaitForFenceValue(fenceValue);
 
 	m_ContentLoaded = true;
 

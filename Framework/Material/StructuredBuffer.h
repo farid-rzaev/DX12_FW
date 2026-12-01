@@ -6,7 +6,6 @@
 
 #include <Framework/Common/Defines.h>
 
-class Application;
 
 class DX12_FW_API StructuredBuffer : public Buffer
 {

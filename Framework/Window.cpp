@@ -2,7 +2,7 @@
 
 #include <Framework/Common/Helpers.h>
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/CommandQueue.h>
 #include <Framework/CommandList.h>
 #include <Framework/Debugging/FrameCapture.h>
@@ -21,12 +21,8 @@ Window::Window(UINT32 width, UINT32 height, bool vSync)
 	: m_ClientWidth(width)
 	, m_ClientHeight(height)
 	, m_VSync(vSync)
-	, m_FenceValues{0}
-	, m_FrameValues{0}
 {
-	m_TearingSupported = CheckTearingSupport();
-
-	for (int i = 0; i < NUM_FRAMES_IN_FLIGHT; ++i)
+	for (int i = 0; i < SWAP_CHAIN_BUFFER_COUNT; ++i)
 	{
 		m_BackBufferTextures[i].SetName(L"Backbuffer[" + std::to_wstring(i) + L"]");
 	}
@@ -76,11 +72,11 @@ void Window::Resize(UINT32 width, UINT32 height)
 	}
 
 	// Flush the GPU Command Queue to make sure the swap chain's back buffers are not being referenced by an in-flight command list.
-	Application::Get().Flush();
+	Device::Get().Flush();
 
 	// Release all references to back buffer textures.
 	m_RenderTarget.AttachTexture(Color0, Texture());
-	for (int i = 0; i < NUM_FRAMES_IN_FLIGHT; ++i)
+	for (int i = 0; i < SWAP_CHAIN_BUFFER_COUNT; ++i)
 	{
 		ResourceStateTracker::RemoveGlobalResourceState(m_BackBufferTextures[i].GetD3D12Resource().Get());
 		m_BackBufferTextures[i].Reset();
@@ -102,8 +98,9 @@ void Window::Resize(UINT32 width, UINT32 height)
 
 UINT32 Window::Present(const Texture& texture)
 {
-	auto commandQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-	auto commandList = commandQueue->GetCommandList();
+	Device&       device       = Device::Get();
+	CommandQueue& commandQueue = device.GetQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+	auto commandList = commandQueue.GetCommandList();
 	
 	auto& backBuffer = m_BackBufferTextures[m_CurrentBackBufferIndex];
 
@@ -130,7 +127,7 @@ UINT32 Window::Present(const Texture& texture)
 	}
 
 	commandList->TransitionBarrier(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
-	commandQueue->ExecuteCommandList(commandList);
+	commandQueue.ExecuteCommandList(commandList);
 
 	if (captureFrame)
 	{
@@ -151,21 +148,14 @@ UINT32 Window::Present(const Texture& texture)
 	//			to a fullscreen borderless window and disable automatic Alt + Enter 
 	//			fullscreen switching using  IDXGIFactory::MakeWindowAssociation.
 	UINT syncInterval = m_VSync ? 1 : 0;
-	UINT presentFlags = m_TearingSupported && !m_VSync ? DXGI_PRESENT_ALLOW_TEARING : 0;
+	UINT presentFlags = device.GetCaps().TearingSupported && !m_VSync ? DXGI_PRESENT_ALLOW_TEARING : 0;
 	ThrowIfFailed(m_SwapChain->Present(syncInterval, presentFlags));
 
-	m_FenceValues[m_CurrentBackBufferIndex] = commandQueue->Signal();
-	m_FrameValues[m_CurrentBackBufferIndex] = Application::Get().GetFrameCount();
-	
-	// Updating current back buffer index:
-	// When using the DXGI_SWAP_EFFECT_FLIP_DISCARD flip model, the order of 
-	//     back buffer indicies is not guaranteed to be sequential. 
-	//	   The IDXGISwapChain3::GetCurrentBackBufferIndex method is used to 
-	//     get the index of the swap chain's current back buffer.
+	// Blocks while MAX_FRAMES_IN_FLIGHT frames are queued on the GPU.
+	device.EndFrame();
+
+	// The flip model doesn't promise a sequential order of back buffers: ask the swap chain.
 	m_CurrentBackBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
-	// --
-	// Buffer 3 frames in flight - by waiting not for the previous frame, but a frame before the prev one.
-	commandQueue->WaitForFenceValue(m_FenceValues[m_CurrentBackBufferIndex]);
 
 	return m_CurrentBackBufferIndex;
 }
@@ -263,14 +253,8 @@ HWND Window::CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle)
 // The primary purpose of the swap chain is to present the rendered image to the screen. 
 void Window::CreateSwapChain()
 {
-	ComPtr<IDXGISwapChain4> dxgiSwapChain4;
-	ComPtr<IDXGIFactory4> dxgiFactory4;
-	UINT createFactoryFlags = 0;
-#if defined(_DEBUG)
-	createFactoryFlags = DXGI_CREATE_FACTORY_DEBUG;
-#endif
-
-	ThrowIfFailed(CreateDXGIFactory2(createFactoryFlags, IID_PPV_ARGS(&dxgiFactory4)));
+	Device&        device  = Device::Get();
+	IDXGIFactory5* factory = device.GetFactory();
 
 	// SwapEffect:
 	//
@@ -297,18 +281,18 @@ void Window::CreateSwapChain()
 	// The number of buffers in the swap chain. When you create a full-screen swap chain, 
 	//		you typically include the front buffer in this value. 
 	// The minimum number of buffers When using the flip presentation model is two.
-	swapChainDesc.BufferCount = NUM_FRAMES_IN_FLIGHT;
+	swapChainDesc.BufferCount = SWAP_CHAIN_BUFFER_COUNT;
 	swapChainDesc.Scaling = DXGI_SCALING_STRETCH;
 	swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
 	swapChainDesc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
 	// It is recommended to always allow tearing if tearing support is available.
-	swapChainDesc.Flags = m_TearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
+	swapChainDesc.Flags = device.GetCaps().TearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
 
-	ID3D12CommandQueue* pCommandQueue = Application::Get().GetCommandQueue()->GetD3D12CommandQueue().Get();
+	ID3D12CommandQueue* pCommandQueue = device.GetQueue(D3D12_COMMAND_LIST_TYPE_DIRECT).GetD3D12CommandQueue().Get();
 	ThrowIfFailed(pCommandQueue, "Can't be NULL or SwapChain won't be created.");
 
 	ComPtr<IDXGISwapChain1> swapChain1;
-	ThrowIfFailed(dxgiFactory4->CreateSwapChainForHwnd(
+	ThrowIfFailed(factory->CreateSwapChainForHwnd(
 		pCommandQueue,	// cannot be NULL !!!
 		g_hWnd,
 		&swapChainDesc,
@@ -317,19 +301,18 @@ void Window::CreateSwapChain()
 		&swapChain1));
 
 	// Disable the Alt+Enter fullscreen toggle feature. Switching to fullscreen will be handled manually.
-	ThrowIfFailed(dxgiFactory4->MakeWindowAssociation(g_hWnd, DXGI_MWA_NO_ALT_ENTER));
+	ThrowIfFailed(factory->MakeWindowAssociation(g_hWnd, DXGI_MWA_NO_ALT_ENTER));
 
 	ThrowIfFailed(swapChain1.As(&m_SwapChain));
 
 	// To render to the swap chain's back buffers, a render target view (RTV) needs to be created for each of the swap chain's back buffers.
-
 	m_CurrentBackBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
 }
 
 
 void Window::UpdateRenderTargetViews()
 {
-	for (int i = 0; i < NUM_FRAMES_IN_FLIGHT; ++i)
+	for (int i = 0; i < SWAP_CHAIN_BUFFER_COUNT; ++i)
 	{
 		ComPtr<ID3D12Resource> backBuffer;
 		ThrowIfFailed(m_SwapChain->GetBuffer(i, IID_PPV_ARGS(&backBuffer)));
@@ -339,32 +322,6 @@ void Window::UpdateRenderTargetViews()
 		m_BackBufferTextures[i].SetD3D12Resource(backBuffer);
 		m_BackBufferTextures[i].CreateViews();
 	}
-}
-
-
-// Variable refresh rate displays (NVidia's G-Sync and AMD's FreeSync) require 
-//		tearing to be enabled in the DirectX 12 application to function correctly. 
-// This feature is also known as "vsync-off" 
-bool Window::CheckTearingSupport()
-{
-	BOOL allowTearing = FALSE;
-
-	// Rather than create the DXGI 1.5 factory interface directly, we create the
-	// DXGI 1.4 interface and query for the 1.5 interface. This is to enable the 
-	// graphics debugging tools which will not support the 1.5 factory interface 
-	// until a future update.
-	ComPtr<IDXGIFactory4> factory4;
-	if (SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory4))))
-	{
-		ComPtr<IDXGIFactory5> factory5;
-		if (SUCCEEDED(factory4.As(&factory5)))
-		{
-			factory5->CheckFeatureSupport(DXGI_FEATURE_PRESENT_ALLOW_TEARING,
-				&allowTearing, sizeof(allowTearing));
-		}
-	}
-
-	return allowTearing == TRUE;
 }
 
 

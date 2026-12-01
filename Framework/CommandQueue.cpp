@@ -1,6 +1,6 @@
 #include "CommandQueue.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/CommandList.h>
 #include <Framework/ResourceStateTracker.h>
 
@@ -10,6 +10,8 @@
 
 #include <thread>
 #include <mutex>
+
+using Microsoft::WRL::ComPtr;
 
 
 // TODO:
@@ -29,8 +31,9 @@
 //		}
 
 
-CommandQueue::CommandQueue(D3D12_COMMAND_LIST_TYPE type)
-	: m_CommandListType(type)
+CommandQueue::CommandQueue(Device& device, D3D12_COMMAND_LIST_TYPE type)
+	: m_Device(device)
+	, m_CommandListType(type)
 	, m_FenceValue(0)
 	, m_bProcessInFlightCommandLists(true)
 {
@@ -40,10 +43,10 @@ CommandQueue::CommandQueue(D3D12_COMMAND_LIST_TYPE type)
 	desc.Flags = D3D12_COMMAND_QUEUE_FLAG_NONE;
 	desc.NodeMask = 0;
 
-	auto device = Application::Get().GetDevice();
+	ID3D12Device5* d3d12Device = m_Device.GetD3D12Device();
 
-	ThrowIfFailed(device->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_d3d12CommandQueue)));
-	ThrowIfFailed(device->CreateFence(m_FenceValue, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_d3d12Fence)));
+	ThrowIfFailed(d3d12Device->CreateCommandQueue(&desc, IID_PPV_ARGS(&m_d3d12CommandQueue)));
+	ThrowIfFailed(d3d12Device->CreateFence(m_FenceValue, D3D12_FENCE_FLAG_NONE, IID_PPV_ARGS(&m_d3d12Fence)));
 
 	switch (type)
 	{
@@ -85,15 +88,12 @@ bool CommandQueue::IsFenceComplete(uint64_t fenceValue)
 
 void CommandQueue::WaitForFenceValue(uint64_t fenceValue)
 {
-	if (!IsFenceComplete(fenceValue)) 
+	if (!IsFenceComplete(fenceValue))
 	{
-		auto event = ::CreateEvent(NULL, FALSE, FALSE, NULL);
-		assert(event && "Failed to create fence event handle.");
-
-		m_d3d12Fence->SetEventOnCompletion(fenceValue, event);
-		::WaitForSingleObject(event, DWORD_MAX);
-
-		::CloseHandle(event);
+		// nullptr instead of an event: the call itself doesn't return until the GPU reaches fenceValue,
+		// so this thread sleeps until then. Same wait as CreateEvent + WaitForSingleObject, minus the handle.
+		// If a timeout or wait on several objects at once is needed? Then we'd need a real event.
+		ThrowIfFailed(m_d3d12Fence->SetEventOnCompletion(fenceValue, nullptr));
 	}
 }
 
@@ -123,7 +123,7 @@ std::shared_ptr<CommandList> CommandQueue::GetCommandList()
 	else
 	{
 		// Otherwise create a new command list.
-		commandList = std::make_shared<CommandList>(m_CommandListType);
+		commandList = std::make_shared<CommandList>(m_Device, m_CommandListType);
 	}
 
 	return commandList;
@@ -198,9 +198,9 @@ uint64_t CommandQueue::ExecuteCommandLists(const std::vector<std::shared_ptr<Com
 	// after the initial resource command lists have finished.
 	if (generateMipsCommandLists.size() > 0)
 	{
-		auto computeQueue = Application::Get().GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
-		computeQueue->Wait(*this);
-		computeQueue->ExecuteCommandLists(generateMipsCommandLists);
+		CommandQueue& computeQueue = m_Device.GetQueue(D3D12_COMMAND_LIST_TYPE_COMPUTE);
+		computeQueue.Wait(*this);
+		computeQueue.ExecuteCommandLists(generateMipsCommandLists);
 	}
 
 	return fenceValue;

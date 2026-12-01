@@ -213,8 +213,8 @@ bool Sample3::LoadContent()
 {
     auto& app = Application::Get();
     auto  device        = app.GetDevice();
-    auto  commandQueue  = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
-    auto  commandList   = commandQueue->GetCommandList();
+    auto& commandQueue  = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
+    auto  commandList   = commandQueue.GetCommandList();
 
     // Set solution dir as current working dirrectory
     std::wstring exePath = GetExePath();
@@ -451,8 +451,8 @@ bool Sample3::LoadContent()
         ThrowIfFailed(device->CreatePipelineState(&sdrPipelineStateStreamDesc, IID_PPV_ARGS(&m_SDRPipelineState)));
     }
 
-    auto fenceValue = commandQueue->ExecuteCommandList(commandList);
-    commandQueue->WaitForFenceValue(fenceValue);
+    auto fenceValue = commandQueue.ExecuteCommandList(commandList);
+    commandQueue.WaitForFenceValue(fenceValue);
 
     return true;
 }
@@ -809,8 +809,8 @@ void Sample3::OnRender()
     Game::OnRender();
 
     auto& app = Application::Get();
-    auto commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-    auto commandList = commandQueue->GetCommandList();
+    auto& commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+    auto commandList = commandQueue.GetCommandList();
 
     // 1. Clear the render targets.
     {
@@ -971,7 +971,7 @@ void Sample3::OnRender()
 
     commandList->Draw(3);
 
-    commandQueue->ExecuteCommandList(commandList);
+    commandQueue.ExecuteCommandList(commandList);
 
     // 7. Render GUI.
     OnGUI();

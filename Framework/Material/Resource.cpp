@@ -1,9 +1,10 @@
 #include "Resource.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/ResourceStateTracker.h>
 
 #include <Framework/Common/Helpers.h>
+#include <Framework/3RD_Party/D3D/d3dx12.h>
 
 Resource::Resource(const std::wstring& name)
     : m_ResourceName(name)
@@ -23,7 +24,7 @@ Resource::Resource(const D3D12_RESOURCE_DESC& resourceDesc, const D3D12_CLEAR_VA
         m_d3d12ClearValue = std::make_unique<D3D12_CLEAR_VALUE>(resolvedclearValue);
     }
     
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     const CD3DX12_HEAP_PROPERTIES defaultHeap(D3D12_HEAP_TYPE_DEFAULT);
     ThrowIfFailed( device->CreateCommittedResource(
@@ -146,7 +147,7 @@ void Resource::CheckFeatureSupport()
     if (m_d3d12Resource)
     {
         auto desc = m_d3d12Resource->GetDesc();
-        auto device = Application::Get().GetDevice();
+        ID3D12Device5* device = Device::Get().GetD3D12Device();
 
         m_FormatSupport.Format = desc.Format;
         ThrowIfFailed(device->CheckFeatureSupport(

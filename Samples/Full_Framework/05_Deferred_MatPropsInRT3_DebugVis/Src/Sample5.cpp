@@ -233,8 +233,8 @@ bool Sample5::LoadContent()
 {
     auto& app = Application::Get();
     auto  device        = app.GetDevice();
-    auto  commandQueue  = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
-    auto  commandList   = commandQueue->GetCommandList();
+    auto& commandQueue  = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_COPY);
+    auto  commandList   = commandQueue.GetCommandList();
 
     // Set solution dir as current working dirrectory
     std::wstring exePath = GetExePath();
@@ -578,8 +578,8 @@ bool Sample5::LoadContent()
         ThrowIfFailed(device->CreatePipelineState(&deferredPipelineStateStreamDesc, IID_PPV_ARGS(&m_DeferredLightingPSO)));
     }
 
-    auto fenceValue = commandQueue->ExecuteCommandList(commandList);
-    commandQueue->WaitForFenceValue(fenceValue);
+    auto fenceValue = commandQueue.ExecuteCommandList(commandList);
+    commandQueue.WaitForFenceValue(fenceValue);
 
     return true;
 }
@@ -949,8 +949,8 @@ void Sample5::OnRender()
     Game::OnRender();
 
     auto& app = Application::Get();
-    auto commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-    auto commandList = commandQueue->GetCommandList();
+    auto& commandQueue = app.GetCommandQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+    auto commandList = commandQueue.GetCommandList();
 
     // 1. Clear the render targets.
     {
@@ -1011,7 +1011,7 @@ void Sample5::OnRender()
     }
 
 	// 5. Execute the command list.
-    commandQueue->ExecuteCommandList(commandList);
+    commandQueue.ExecuteCommandList(commandList);
 
     // 6. Render GUI.
     OnGUI();

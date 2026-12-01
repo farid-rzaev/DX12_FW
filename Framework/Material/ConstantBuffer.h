@@ -3,7 +3,7 @@
 #include "Buffer.h"
 #include <Framework/DescriptorAllocation.h>
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 //class Applicatrion;
 
 class DX12_FW_API ConstantBuffer : public Buffer

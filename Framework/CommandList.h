@@ -15,10 +15,10 @@
 #include <mutex>  // for std::mutex
 #include <assert.h>
 
-class Application;
 class Buffer;
 class ByteAddressBuffer;
 class ConstantBuffer;
+class Device;
 class DynamicDescriptorHeap;
 class IndexBuffer;
 class PipelineStage;
@@ -34,7 +34,8 @@ class VertexBuffer;
 class DX12_FW_API CommandList
 {
 public:
-    CommandList(D3D12_COMMAND_LIST_TYPE type);
+    // Created by a CommandQueue, which passes its Device.
+    CommandList(Device& device, D3D12_COMMAND_LIST_TYPE type);
     virtual ~CommandList();
 
     D3D12_COMMAND_LIST_TYPE GetCommandListType() const
@@ -426,5 +427,5 @@ private:
     static std::map<std::wstring, ID3D12Resource*>      ms_TextureCache;
     static std::mutex                                   ms_TextureCacheMutex;
 
-    Application&                                        m_Application;
+    Device&                                             m_Device;
 };

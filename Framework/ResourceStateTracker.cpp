@@ -1,6 +1,6 @@
 #include "ResourceStateTracker.h"
 
-#include "Application.h"
+#include "Device.h"
 #include "CommandList.h"
 #include "Material/Resource.h"
 
@@ -20,7 +20,7 @@ namespace
         }
 
         const UINT arraySize  = desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D ? 1 : desc.DepthOrArraySize;
-        const UINT planeCount = std::max<UINT>(D3D12GetFormatPlaneCount(Application::Get().GetDevice().Get(), desc.Format), 1);
+        const UINT planeCount = std::max<UINT>(D3D12GetFormatPlaneCount(Device::Get().GetD3D12Device(), desc.Format), 1);
         return desc.MipLevels * arraySize * planeCount;
     }
 }

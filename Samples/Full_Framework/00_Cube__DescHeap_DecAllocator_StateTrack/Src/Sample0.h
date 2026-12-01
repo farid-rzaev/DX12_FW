@@ -82,5 +82,5 @@ private:
 private:	
 	// Frame Sync 
 	UINT m_CurrentBackBufferIndex;
-	UINT64 m_FenceValues[NUM_FRAMES_IN_FLIGHT] = {};
+	UINT64 m_FenceValues[SWAP_CHAIN_BUFFER_COUNT] = {};
 };

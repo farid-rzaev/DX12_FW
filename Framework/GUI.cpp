@@ -58,9 +58,9 @@ bool GUI::Initialize()
     int width, height;
     io.Fonts->GetTexDataAsRGBA32( &pixelData, &width, &height );
 
-    auto device = Application::Get().GetDevice();
-    auto commandQueue = Application::Get().GetCommandQueue( D3D12_COMMAND_LIST_TYPE_COPY );
-    auto commandList = commandQueue->GetCommandList();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
+    CommandQueue& commandQueue = Device::Get().GetQueue( D3D12_COMMAND_LIST_TYPE_COPY );
+    auto commandList = commandQueue.GetCommandList();
 
     auto fontTextureDesc = CD3DX12_RESOURCE_DESC::Tex2D( DXGI_FORMAT_R8G8B8A8_UNORM, width, height );
 
@@ -79,7 +79,7 @@ bool GUI::Initialize()
 
     commandList->GenerateMips( *m_FontTexture );
 
-    commandQueue->ExecuteCommandList( commandList );
+    commandQueue.ExecuteCommandList( commandList );
 
     // Create the root signature for the ImGUI shaders.
     // Allow input layout and deny unnecessary access to certain pipeline stages.
@@ -102,7 +102,7 @@ bool GUI::Initialize()
     CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC rootSignatureDescription;
     rootSignatureDescription.Init_1_1( RootParameters::NumRootParameters, rootParameters, 1, &linearRepeatSampler, rootSignatureFlags );
 
-    m_RootSignature = std::make_unique<RootSignature>( rootSignatureDescription.Desc_1_1, Application::Get().GetDeviceCaps().RootSignatureVersion );
+    m_RootSignature = std::make_unique<RootSignature>( rootSignatureDescription.Desc_1_1, Device::Get().GetCaps().RootSignatureVersion );
 
     const D3D12_INPUT_ELEMENT_DESC inputLayout[] =
     {

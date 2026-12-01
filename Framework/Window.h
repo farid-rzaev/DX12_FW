@@ -42,7 +42,8 @@ using Microsoft::WRL::ComPtr;
 // Window class name. Used for registering / creating the window.
 constexpr wchar_t WINDOW_CLASS_NAME[] = L"DX12RenderWindowClass";
 
-constexpr UINT8 NUM_FRAMES_IN_FLIGHT = 3;
+// Back buffers in the swap chain. Not the limit on frames the CPU records ahead: that's MAX_FRAMES_IN_FLIGHT (Device.h).
+constexpr UINT8 SWAP_CHAIN_BUFFER_COUNT = 3;
 
 
 class DX12_FW_API Window 
@@ -85,11 +86,6 @@ protected: // HELPERS
 	void CreateSwapChain();
 	void UpdateRenderTargetViews();
 
-	// Variable refresh rate displays (NVidia's G-Sync and AMD's FreeSync) require 
-	//		tearing to be enabled in the DirectX 12 application to function correctly. 
-	// This feature is also known as "vsync-off".
-	bool CheckTearingSupport();
-
 private:
 	// Windows should not be copied.
 	Window(const Window& Window)			= delete;
@@ -100,22 +96,19 @@ private:
 	HWND    g_hWnd = nullptr;
 	UINT32  m_ClientWidth = 1920;
 	UINT32  m_ClientHeight = 1080;
-	
-	UINT64	m_FenceValues[NUM_FRAMES_IN_FLIGHT];
-	UINT64	m_FrameValues[NUM_FRAMES_IN_FLIGHT];
-	UINT32	m_CurrentBackBufferIndex;
+
+	UINT32	m_CurrentBackBufferIndex = 0;
 
 	// Can be toggled with the Alt+Enter or F11
 	bool g_Fullscreen = false;
 	// Window rectangle (used to toggle fullscreen state).
 	RECT g_WindowRect;
 
-	bool m_TearingSupported = false;
 	bool m_VSync = true;
 
 	ComPtr<IDXGISwapChain4> m_SwapChain;
 
-	Texture m_BackBufferTextures[NUM_FRAMES_IN_FLIGHT];
+	Texture m_BackBufferTextures[SWAP_CHAIN_BUFFER_COUNT];
 	// Mutable to allow modification in a const function.
 	mutable RenderTarget m_RenderTarget;
 

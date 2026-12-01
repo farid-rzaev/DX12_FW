@@ -136,8 +136,8 @@ bool Sample1::LoadContent()
 {
     auto& app = Application::Get();
     auto device = app.GetDevice();
-    auto commandQueue = app.GetCommandQueue( D3D12_COMMAND_LIST_TYPE_COPY );
-    auto commandList = commandQueue->GetCommandList();
+    auto& commandQueue = app.GetCommandQueue( D3D12_COMMAND_LIST_TYPE_COPY );
+    auto commandList = commandQueue.GetCommandList();
 
     // Set solution dir as current working dirrectory
     std::wstring exePath = GetExePath();
@@ -266,8 +266,8 @@ bool Sample1::LoadContent()
     m_RenderTarget.AttachTexture( AttachmentPoint::Color0, colorTexture );
     m_RenderTarget.AttachTexture( AttachmentPoint::DepthStencil, depthTexture );
 
-    auto fenceValue = commandQueue->ExecuteCommandList( commandList );
-    commandQueue->WaitForFenceValue( fenceValue );
+    auto fenceValue = commandQueue.ExecuteCommandList( commandList );
+    commandQueue.WaitForFenceValue( fenceValue );
 
     return true;
 }
@@ -414,8 +414,8 @@ void Sample1::OnRender()
     Game::OnRender();
 
     auto& app = Application::Get();
-    auto commandQueue = app.GetCommandQueue( D3D12_COMMAND_LIST_TYPE_DIRECT );
-    auto commandList = commandQueue->GetCommandList();
+    auto& commandQueue = app.GetCommandQueue( D3D12_COMMAND_LIST_TYPE_DIRECT );
+    auto commandList = commandQueue.GetCommandList();
 
     // Clear the render targets.
     {
@@ -597,7 +597,7 @@ void Sample1::OnRender()
         m_ConeMesh->Draw( *commandList );
     }
 
-    commandQueue->ExecuteCommandList( commandList );
+    commandQueue.ExecuteCommandList( commandList );
 
     static bool showDemoWindow = false;
     if (showDemoWindow)

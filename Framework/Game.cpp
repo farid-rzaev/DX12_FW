@@ -305,9 +305,6 @@ LRESULT CALLBACK Game::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lP
         {
         case WM_PAINT:
         {
-            uint64_t& frameCnt = Application::Get().GetFrameCount();
-            ++frameCnt;
-
             StageHotReload::Get().Update();
 
             game->OnUpdate();

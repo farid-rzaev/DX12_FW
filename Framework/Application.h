@@ -3,6 +3,7 @@
 #include <Framework/Common/Defines.h>
 
 // Framework
+#include "Device.h"
 #include "Window.h"
 #include "CommandQueue.h"
 #include "DescriptorAllocation.h"
@@ -15,20 +16,19 @@
 
 // ComPtr
 #include <wrl.h>
-// shared_ptr 
+// shared_ptr
 #include <memory>
 
 // DX12 headers.
 #include <d3d12.h>
 #include <dxgi1_6.h>
 
-// Forward Decls
-class DescriptorAllocator;
-
 // USINGs
 using Microsoft::WRL::ComPtr;
 
 
+// The samples' entry point: owns the Device and the Window, and runs the message loop.
+// Framework code uses Device::Get() instead, so it does not depend on the Window.
 class DX12_FW_API Application
 {
 // ------------------------------------------------------------------------------------------
@@ -47,29 +47,15 @@ public: // MAIN
 
 	UINT32 Present(const Texture& texture = Texture()) { return m_Window->Present(texture); }
 
-	// SYNC frames
-	void Flush();
-
-public: // DX12 HELPERs
-	ComPtr<ID3D12Device5>		  CreateDevice(ComPtr<IDXGIAdapter4> adapter);
-	void						  EnableDebugLayer();
-	ComPtr<IDXGIAdapter4>		  GetAdapter(bool useWarp);
-	
-	DescriptorAllocation		  AllocateDescriptors(D3D12_DESCRIPTOR_HEAP_TYPE type, uint32_t numDescriptors = 1);
-	void						  ReleaseStaleDescriptors(uint64_t finishedFrame);
-	ComPtr<ID3D12DescriptorHeap>  CreateDescriptorHeap(D3D12_DESCRIPTOR_HEAP_TYPE type, UINT32 numDescriptors);
-
-	ComPtr<ID3D12Device5>		  GetDevice() { return m_d3d12Device; }
-	const DeviceCaps&			  GetDeviceCaps() const { return m_DeviceCaps; }
-	std::shared_ptr<CommandQueue> GetCommandQueue(D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT) const;
-	UINT						  GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE type) const;
-	// --
-	PixProfiler&				  GetPixProfiler() { return m_PixProfiler; }
-	// --
-	uint64_t&					  GetFrameCount() { return m_FrameCount; }
-	
-	// SUPPORT checks
-	DXGI_SAMPLE_DESC GetMultisampleQualityLevels(DXGI_FORMAT format, UINT numSamples, D3D12_MULTISAMPLE_QUALITY_LEVEL_FLAGS flags = D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE) const;
+public: // DEVICE (forwards for the samples)
+	void					Flush()														{ m_Device->Flush(); }
+	ID3D12Device5*			GetDevice() const											{ return m_Device->GetD3D12Device(); }
+	const DeviceCaps&		GetDeviceCaps() const										{ return m_Device->GetCaps(); }
+	CommandQueue&			GetCommandQueue(D3D12_COMMAND_LIST_TYPE type = D3D12_COMMAND_LIST_TYPE_DIRECT) const { return m_Device->GetQueue(type); }
+	PixProfiler&			GetPixProfiler()											{ return m_Device->GetPixProfiler(); }
+	uint64_t				GetFrameNumber() const										{ return m_Device->GetFrameNumber(); }
+	DXGI_SAMPLE_DESC		GetMultisampleQualityLevels(DXGI_FORMAT format, UINT numSamples, D3D12_MULTISAMPLE_QUALITY_LEVEL_FLAGS flags = D3D12_MULTISAMPLE_QUALITY_LEVELS_FLAG_NONE) const
+																						{ return m_Device->GetMultisampleQualityLevels(format, numSamples, flags); }
 
 public: // WINDOW
 	bool IsFullscreen()							{ return m_Window->IsFullscreen(); }
@@ -100,30 +86,9 @@ private:
 //									Data members
 // ------------------------------------------------------------------------------------------
 private:
-	// Window:
-	//   Making window a member (not inhereting from it)
-	//   as there could be multiple Windows in future.
-	std::shared_ptr<Window>				 m_Window				= nullptr;
-
-private:
-	// APP instance handle
 	HINSTANCE							 m_hInstance;
 
-	// DirectX 12 Objects
-	ComPtr<ID3D12Device5>				 m_d3d12Device			= nullptr;
-	DeviceCaps							 m_DeviceCaps;
-
-	// DescriptorAllocators
-	std::unique_ptr<DescriptorAllocator> m_DescriptorAllocators[D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES];
-	DescriptorAllocation				 m_allocationRTV;
-
-	// Command Queues
-	std::shared_ptr<CommandQueue>		 m_DirectCommandQueue	= nullptr;
-	std::shared_ptr<CommandQueue>		 m_ComputeCommandQueue	= nullptr;
-	std::shared_ptr<CommandQueue>		 m_CopyCommandQueue		= nullptr;
-					
-	PixProfiler							 m_PixProfiler;
-
-	// Frametimes						 
-	uint64_t							 m_FrameCount			= 0;
+	// Destroyed in reverse order: the window (back buffers, GUI) before the Device it allocated them from.
+	std::unique_ptr<Device>				 m_Device;
+	std::shared_ptr<Window>				 m_Window;
 };

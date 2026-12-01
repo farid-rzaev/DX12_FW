@@ -1,6 +1,6 @@
 #include "StructuredBuffer.h"
 
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/ResourceStateTracker.h>
 
 #include <Framework/3RD_Party/D3D/d3dx12.h>
@@ -15,10 +15,8 @@ StructuredBuffer::StructuredBuffer(const std::wstring& name)
     , m_NumElements(0)
     , m_ElementSize(0)
 {
-    auto& app = Application::Get();
-
-    m_SRV = app.AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
-    m_UAV = app.AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
+    m_SRV = Device::Get().AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
+    m_UAV = Device::Get().AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
 }
 
 StructuredBuffer::StructuredBuffer(
@@ -34,15 +32,13 @@ StructuredBuffer::StructuredBuffer(
     , m_NumElements(numElements)
     , m_ElementSize(elementSize)
 {
-    auto& app = Application::Get();
-
-    m_SRV = app.AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
-    m_UAV = app.AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
+    m_SRV = Device::Get().AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
+    m_UAV = Device::Get().AllocateDescriptors( D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV );
 }
 
 void StructuredBuffer::CreateViews( size_t numElements, size_t elementSize )
 {
-    auto device = Application::Get().GetDevice();
+    ID3D12Device5* device = Device::Get().GetD3D12Device();
 
     m_NumElements = numElements;
     m_ElementSize = elementSize;
