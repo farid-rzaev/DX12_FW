@@ -14,23 +14,6 @@
 using Microsoft::WRL::ComPtr;
 
 
-// TODO:
-// 1. Consider removing m_ProcessInFlightCommandListsThreadCV - it adds complexity without a clear benefit; We already have exclusive locks that are sufficient;
-// 2. And in the case when Flush() was called before ProccessInFlightCommandLists() to drain all the m_InFlightCommandLists just modify Flush():
-// 
-//		void CommandQueue::Flush()
-//		{
-//			while (!m_InFlightCommandLists.Empty())
-//			{
-//				std::this_thread::sleep_for(std::chrono::milliseconds(1));
-//			}
-//		
-//			std::unique_lock<std::mutex> lock(m_ProcessInFlightCommandListsThreadMutex);
-//		
-//			WaitForFenceValue(m_FenceValue);
-//		}
-
-
 CommandQueue::CommandQueue(Device& device, D3D12_COMMAND_LIST_TYPE type)
 	: m_Device(device)
 	, m_CommandListType(type)
@@ -67,8 +50,30 @@ CommandQueue::CommandQueue(Device& device, D3D12_COMMAND_LIST_TYPE type)
 
 CommandQueue::~CommandQueue()
 {
+	// Call Flush() before destroying a queue (the Device's destructor does). This destructor stops the worker at once,
+	// so lists still in m_InFlightCommandLists are not waited for: they are destroyed with this object, which releases
+	// their command allocators while the GPU may still be executing them (a D3D12 error). Flush() waits until the GPU
+	// is done and every list is reset, so nothing is in flight here.
+	// Clear the flag, then wake the worker the same way ExecuteCommandLists does, so the wake-up can't be lost.
 	m_bProcessInFlightCommandLists = false;
+	WakeWorker();
 	m_ProcessInFlightCommandListsThread.join();
+}
+
+
+void CommandQueue::WakeWorker()
+{
+	// Called after the caller changed what the worker waits for: pushed lists (ExecuteCommandLists) or cleared the
+	// stop flag (destructor). A sleeping worker doesn't see that change; it re-checks only when notified.
+	// Why lock m_WorkMutex, though it protects nothing here: to avoid a lost wake-up. Without it, the worker could
+	// have just seen "no work, no stop" and be about to sleep; a notify sent right then reaches nobody, and the
+	// worker sleeps with work queued, or through shutdown so join() hangs. The worker checks and falls asleep while
+	// holding m_WorkMutex (wait() releases it only once asleep), so after this lock the worker is either before its
+	// check (it will see the change) or asleep (the notify wakes it). Taking it once, then releasing it, is enough.
+	{
+		std::lock_guard<std::mutex> workLock(m_WorkMutex);
+	}
+	m_WorkCV.notify_one();
 }
 
 
@@ -102,7 +107,13 @@ void CommandQueue::Flush()
 {
 	std::unique_lock<std::mutex> lock(m_ProcessInFlightCommandListsThreadMutex);
 
-	// Block this thread and wait for notification from a ProccessInFlightCommandLists() thread and Predicate
+	// Wait until the worker has reset every in-flight list, not only until the GPU is idle: a list keeps the resources
+	// it used alive until its Reset() (each frame's present list holds a back buffer, and ResizeBuffers needs those
+	// released). Holding the mutex alone isn't enough: it proves the worker isn't mid-pass, not that it has popped
+	// what ExecuteCommandLists pushed meanwhile. The worker notifies after each pass.
+	// Guaranteed only while no other thread submits to this queue (today all submits and flushes run on the main
+	// thread). ExecuteCommandLists signals its fence before it pushes its lists, so a Flush() on another thread can
+	// see an empty queue in that gap and return while those lists still hold their resources.
 	m_ProcessInFlightCommandListsThreadCV.wait(lock, [this] { return m_InFlightCommandLists.Empty(); });
 
 	// If the command queue was signaled directly using the CommandQueue::Signal() then the fence value
@@ -193,6 +204,7 @@ uint64_t CommandQueue::ExecuteCommandLists(const std::vector<std::shared_ptr<Com
 	{
 		m_InFlightCommandLists.Push({ fenceValue, commandList });
 	}
+	WakeWorker();
 
 	// If there are any command lists that generate mips then execute those
 	// after the initial resource command lists have finished.
@@ -223,8 +235,18 @@ void CommandQueue::ProccessInFlightCommandLists()
 {
 	std::unique_lock<std::mutex> lock(m_ProcessInFlightCommandListsThreadMutex, std::defer_lock);
 
-	while (m_bProcessInFlightCommandLists)
+	while (true)
 	{
+		// Sleep until ExecuteCommandLists pushes work or the destructor asks us to stop: no CPU is used while idle.
+		{
+			std::unique_lock<std::mutex> workLock(m_WorkMutex);
+			m_WorkCV.wait(workLock, [this] { return !m_InFlightCommandLists.Empty() || !m_bProcessInFlightCommandLists; });
+		}
+		if (!m_bProcessInFlightCommandLists)
+		{
+			break;
+		}
+
 		CommandListEntry commandListEntry;
 
 		lock.lock();
@@ -243,8 +265,7 @@ void CommandQueue::ProccessInFlightCommandLists()
 		}
 		lock.unlock();
 
-		m_ProcessInFlightCommandListsThreadCV.notify_one();
-
-		std::this_thread::yield();
+		// Wake Flush(), which waits until the in-flight queue is empty. notify_all: more than one thread may flush.
+		m_ProcessInFlightCommandListsThreadCV.notify_all();
 	}
 }
