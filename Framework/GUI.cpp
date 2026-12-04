@@ -1,11 +1,10 @@
 #include <Framework/GUI.h>
 
 // Framework
-#include <Framework/Application.h>
+#include <Framework/Device.h>
 #include <Framework/CommandQueue.h>
 #include <Framework/ShaderCompiler/Shader.h>
 #include <Framework/Stages/StageHotReload.h>
-#include <Framework/Window.h>
 
 // 3RD_Party - IMGUI
 #include <Framework/Common/Helpers.h>
@@ -42,11 +41,11 @@ GUI::~GUI()
     Destroy();
 }
 
-bool GUI::Initialize()
+bool GUI::Initialize( HWND hWnd, Device& device )
 {
     m_pImGuiCtx = ImGui::CreateContext();
     ImGui::SetCurrentContext( m_pImGuiCtx );
-    if ( !Application::Get().GetWindow() || !ImGui_ImplWin32_Init(Application::Get().GetWindow()->GetWindowHandle()))
+    if ( !hWnd || !ImGui_ImplWin32_Init( hWnd ) )
     {
         return false;
     }
@@ -58,8 +57,7 @@ bool GUI::Initialize()
     int width, height;
     io.Fonts->GetTexDataAsRGBA32( &pixelData, &width, &height );
 
-    ID3D12Device5* device = Device::Get().GetD3D12Device();
-    CommandQueue& commandQueue = Device::Get().GetQueue( D3D12_COMMAND_LIST_TYPE_COPY );
+    CommandQueue& commandQueue = device.GetQueue( D3D12_COMMAND_LIST_TYPE_COPY );
     auto commandList = commandQueue.GetCommandList();
 
     auto fontTextureDesc = CD3DX12_RESOURCE_DESC::Tex2D( DXGI_FORMAT_R8G8B8A8_UNORM, width, height );
@@ -102,7 +100,7 @@ bool GUI::Initialize()
     CD3DX12_VERSIONED_ROOT_SIGNATURE_DESC rootSignatureDescription;
     rootSignatureDescription.Init_1_1( RootParameters::NumRootParameters, rootParameters, 1, &linearRepeatSampler, rootSignatureFlags );
 
-    m_RootSignature = std::make_unique<RootSignature>( rootSignatureDescription.Desc_1_1, Device::Get().GetCaps().RootSignatureVersion );
+    m_RootSignature = std::make_unique<RootSignature>( rootSignatureDescription.Desc_1_1, device.GetCaps().RootSignatureVersion );
 
     const D3D12_INPUT_ELEMENT_DESC inputLayout[] =
     {
@@ -174,7 +172,7 @@ bool GUI::Initialize()
     D3D12_PIPELINE_STATE_STREAM_DESC pipelineStateStreamDesc = {
         sizeof( PipelineStateStream ), &pipelineStateStream
     };
-    ThrowIfFailed( device->CreatePipelineState( &pipelineStateStreamDesc, IID_PPV_ARGS( &m_PipelineState ) ) );
+    ThrowIfFailed( device.GetD3D12Device()->CreatePipelineState( &pipelineStateStreamDesc, IID_PPV_ARGS( &m_PipelineState ) ) );
 
     return true;
 }

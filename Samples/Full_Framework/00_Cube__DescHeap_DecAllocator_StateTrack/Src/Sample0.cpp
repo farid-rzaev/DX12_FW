@@ -66,8 +66,6 @@ bool Sample0::Initialize(const wchar_t* windowTitle, int width, int height, bool
 {
 	if (!Game::Initialize(windowTitle, width, height, vSync)) return false;
 
-	// The first back buffer index will very likely be 0, but it depends
-	m_CurrentBackBufferIndex = Application::Get().GetCurrentBackbufferIndex();
 	m_Viewport = CD3DX12_VIEWPORT(0.0f, 0.0f, (float)width, (float)height);
 
 	return true;
@@ -100,26 +98,7 @@ void Sample0::OnUpdate()
 {
 	Game::OnUpdate();
 
-	double elapsedTime = Game::GetUpdateDeltaSeconds();
 	double totalUpdateTime = Game::GetUpdateTotalSeconds();
-
-	static uint64_t frameCount = 0;
-	static double totalTime = 0.0;
-
-	totalTime += elapsedTime;
-	frameCount++;
-
-	if (totalTime > 1.0)
-	{
-		double fps = frameCount / totalTime;
-
-		char buffer[512];
-		sprintf_s(buffer, "FPS: %f\n", fps);
-		OutputDebugStringA(buffer);
-
-		frameCount = 0;
-		totalTime = 0.0;
-	}
 
 	// Update the model matrix.
 	float angle = static_cast<float>(totalUpdateTime * 90.0);
@@ -174,10 +153,9 @@ void Sample0::OnRender()
 	auto commandList = commandQueue.GetCommandList();
 	auto d3dCommandList = commandList->GetGraphicsCommandList();
 
-	m_CurrentBackBufferIndex = Application::Get().GetCurrentBackbufferIndex();
-	auto backBuffer = Application::Get().GetWindow()->GetRenderTarget().GetTexture(AttachmentPoint::Color0)->GetD3D12Resource();
+	auto backBuffer = Application::Get().GetRenderTarget().GetTexture(AttachmentPoint::Color0)->GetD3D12Resource();
 
-	auto rtv = Application::Get().GetWindow()->GetRenderTarget().GetTexture(AttachmentPoint::Color0)->GetRenderTargetView();
+	auto rtv = Application::Get().GetRenderTarget().GetTexture(AttachmentPoint::Color0)->GetRenderTargetView();
 	auto dsv = m_DSVHeap->GetCPUDescriptorHandleForHeapStart();
 
 	// Clear RT
@@ -219,10 +197,10 @@ void Sample0::OnRender()
 		TransitionResource(d3dCommandList, backBuffer, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
 
 		// Execute
-		m_FenceValues[m_CurrentBackBufferIndex] = commandQueue.ExecuteCommandList(commandList);
+		commandQueue.ExecuteCommandList(commandList);
 
-		m_CurrentBackBufferIndex = Application::Get().Present();
-		commandQueue.WaitForFenceValue(m_FenceValues[m_CurrentBackBufferIndex]);
+		// Present also ends the frame: Device::EndFrame waits before a frame slot is reused, so this sample needs no fences of its own.
+		Application::Get().Present();
 	}
 }
 

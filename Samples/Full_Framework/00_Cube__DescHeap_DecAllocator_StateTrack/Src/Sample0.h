@@ -78,9 +78,4 @@ private:
 	DirectX::XMMATRIX m_ModelMatrix;
 	DirectX::XMMATRIX m_ViewMatrix;
 	DirectX::XMMATRIX m_ProjectionMatrix;
-
-private:	
-	// Frame Sync 
-	UINT m_CurrentBackBufferIndex;
-	UINT64 m_FenceValues[SWAP_CHAIN_BUFFER_COUNT] = {};
 };

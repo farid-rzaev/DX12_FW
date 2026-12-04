@@ -1,7 +1,10 @@
 #include "Application.h"
 
 #include <Framework/Common/Helpers.h>
+#include <Framework/CommandList.h>
 #include <Framework/Debugging/FatalError.h>
+#include <Framework/Debugging/FrameCapture.h>
+#include <Framework/Stages/StageHotReload.h>
 
 #include <cassert>
 
@@ -85,12 +88,20 @@ void Application::InitializeHeadless(bool useWarp)
 }
 
 
-bool Application::Initialize(const wchar_t* windowTitle, int width, int height, bool vSync)
+bool Application::Initialize(const wchar_t* windowTitle, int width, int height, bool vSync, WNDPROC wndProc, void* userPtr)
 {
 	m_Device = std::make_unique<Device>(MakeDeviceDesc(false));
 
-	m_Window = std::make_shared<Window>(width, height, vSync);
-	m_Window->InitAndCreate(m_hInstance, windowTitle);
+	m_Window = std::make_unique<Window>(m_hInstance, windowTitle, width, height, wndProc, userPtr);
+	m_SwapChain = std::make_unique<SwapChain>(*m_Device, m_Window->GetWindowHandle(), width, height, vSync);
+
+	// Fail here rather than at the first ImGui::NewFrame, far from the cause.
+	m_GUI = std::make_unique<GUI>();
+	if (!m_GUI->Initialize(m_Window->GetWindowHandle(), *m_Device))
+	{
+		throw std::runtime_error("Application::Initialize: ImGui's Win32 backend failed to initialise.");
+	}
+
 	m_Window->Show();
 
 	return true;
@@ -99,11 +110,66 @@ bool Application::Initialize(const wchar_t* windowTitle, int width, int height, 
 
 Application::~Application()
 {
-	// The GPU may still use the window's back buffers: wait before the members are destroyed.
+	// The GPU may still use the back buffers and the GUI's font texture: wait before the members are destroyed.
 	if (m_Device)
 	{
 		m_Device->Flush();
 	}
+}
+
+
+// =====================================================================================
+//										Frame
+// =====================================================================================
+
+
+void Application::BeginFrame()
+{
+	// Rebuild the stages whose shader files changed, before this frame records with them.
+	StageHotReload::Get().Update();
+
+	m_GUI->NewFrame();
+}
+
+
+void Application::Present(const Texture& texture)
+{
+	CommandQueue& commandQueue = m_Device->GetQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
+	auto commandList = commandQueue.GetCommandList();
+
+	Texture& backBuffer = m_SwapChain->GetBackBuffer();
+
+	if (texture.IsValid())
+	{
+		if (texture.GetD3D12ResourceDesc().SampleDesc.Count > 1)
+		{
+			commandList->ResolveSubresource(backBuffer, texture);
+		}
+		else
+		{
+			commandList->CopyResource(backBuffer, texture);
+		}
+	}
+
+	// The frame saved by --capture must not contain the GUI.
+	const bool captureFrame = FrameCapture::Get().IsCaptureFrame();
+	if (!captureFrame)
+	{
+		m_GUI->Render(commandList, m_SwapChain->GetRenderTarget());
+	}
+
+	commandList->TransitionBarrier(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
+	commandQueue.ExecuteCommandList(commandList);
+
+	if (captureFrame)
+	{
+		FrameCapture::Get().CaptureAndExit(backBuffer.GetD3D12Resource().Get()); // does not return
+	}
+
+	m_SwapChain->Present();
+
+	// Blocks while MAX_FRAMES_IN_FLIGHT frames are queued on the GPU.
+	m_Device->EndFrame();
 }
 
 

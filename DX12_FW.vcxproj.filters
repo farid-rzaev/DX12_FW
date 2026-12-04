@@ -52,6 +52,9 @@
     <ClCompile Include="Framework\Debugging\FrameCapture.cpp">
       <Filter>Src\Debugging</Filter>
     </ClCompile>
+    <ClCompile Include="Framework\SwapChain.cpp">
+      <Filter>Src</Filter>
+    </ClCompile>
     <ClCompile Include="Framework\Window.cpp">
       <Filter>Src</Filter>
     </ClCompile>
@@ -197,6 +200,9 @@
     </ClInclude>
     <ClInclude Include="Framework\Debugging\FrameCapture.h">
       <Filter>Src\Debugging</Filter>
+    </ClInclude>
+    <ClInclude Include="Framework\SwapChain.h">
+      <Filter>Src</Filter>
     </ClInclude>
     <ClInclude Include="Framework\Window.h">
       <Filter>Src</Filter>

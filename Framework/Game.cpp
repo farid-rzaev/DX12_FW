@@ -3,7 +3,6 @@
 #include <Framework/Application.h>
 #include <Framework/Debugging/FrameCapture.h>
 #include <Framework/ShaderCompiler/ShaderCompiler.h>
-#include <Framework/Stages/StageHotReload.h>
 
 #include <DirectXMath.h>
 
@@ -44,17 +43,8 @@ bool Game::Initialize(const wchar_t* windowTitle, int width, int height, bool vS
 	// it is non-interactive. Normal runs are interactive.
 	ShaderCompiler::Get().SetInteractive(!FrameCapture::Get().IsActive());
 
-	// Only if Window is successfully created - set WndProc and PointerInjection
-	if (Application::Get().Initialize(windowTitle, width, height, vSync))
-	{
-		std::shared_ptr<Window> window = Application::Get().GetWindow();
-		if (window)
-		{
-			// Both of these calls should be called after CreateWindow() call
-			window->SetCustomWndProc(Game::WndProc);	// reset the Default WndProc of the window to app's static method
-			window->SetUserPtr((void*)this);			// inject (this) pointer to retrive then in WndProc (as WndProc is static and has no access to "this" ptr)
-		}
-	}
+	// The window's messages go to Game::WndProc, which is static: it finds this object through the user pointer.
+	Application::Get().Initialize(windowTitle, width, height, vSync, Game::WndProc, this);
 
 	return true;
 }
@@ -140,8 +130,6 @@ int Game::Run()
 
 void Game::OnUpdate()
 {
-    Application::Get().GetWindow()->Update();
-
     // Capture mode: a fixed step (and no load time in the first frame) makes animation repeatable.
     if (FrameCapture::Get().IsActive())
     {
@@ -169,7 +157,7 @@ void Game::OnRender()
 
 void Game::OnResize(ResizeEventArgs& e)
 {
-    Application::Get().GetWindow()->Resize(e.Width, e.Height);
+    Application::Get().Resize(e.Width, e.Height);
 }
 
 
@@ -305,7 +293,7 @@ LRESULT CALLBACK Game::WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lP
         {
         case WM_PAINT:
         {
-            StageHotReload::Get().Update();
+            Application::Get().BeginFrame();    // shader hot reload, ImGui new frame
 
             game->OnUpdate();
             game->OnRender();

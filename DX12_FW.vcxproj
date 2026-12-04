@@ -160,6 +160,7 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
     <ClCompile Include="Framework\ShaderCompiler\ShaderUtils.cpp" />
     <ClCompile Include="Framework\Stages\PipelineStage.cpp" />
     <ClCompile Include="Framework\Stages\StageHotReload.cpp" />
+    <ClCompile Include="Framework\SwapChain.cpp" />
     <ClCompile Include="Framework\Window.cpp" />
   </ItemGroup>
   <ItemGroup>
@@ -222,6 +223,7 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
     <ClInclude Include="Framework\DeviceCaps.h" />
     <ClInclude Include="Framework\Debugging\FatalError.h" />
     <ClInclude Include="Framework\Debugging\FrameCapture.h" />
+    <ClInclude Include="Framework\SwapChain.h" />
     <ClInclude Include="Framework\Window.h" />
   </ItemGroup>
   <ItemGroup>

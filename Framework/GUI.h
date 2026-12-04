@@ -11,14 +11,17 @@
 #include <wrl.h>
 #include <memory.h>
 
+class Device;
+
 class GUI
 {
 public:
     GUI();
     virtual ~GUI();
 
-    // Initialize the ImGui context.
-    virtual bool Initialize();
+    // Initialize the ImGui context for the window hWnd, and upload the font texture to device.
+    // Owned by Application, which destroys it before the window: ImGui's Win32 backend needs its HWND at shutdown.
+    virtual bool Initialize(HWND hWnd, Device& device);
 
     // Begin a new frame.
     virtual void NewFrame();

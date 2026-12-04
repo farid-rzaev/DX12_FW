@@ -28,7 +28,7 @@ public:
 	// Constant time step used by the clocks in capture mode.
 	static constexpr double FixedDeltaSeconds() { return 1.0 / 60.0; }
 
-	// Called once per Window::Present() before the GUI is drawn. Counts presented frames and
+	// Called once per Application::Present() before the GUI is drawn. Counts presented frames and
 	// returns true for the one to capture (the GUI must then not be drawn into it).
 	bool IsCaptureFrame();
 

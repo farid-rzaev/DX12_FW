@@ -302,24 +302,6 @@ void Sample1::OnUpdate()
 
     double elapsedTime = Game::GetUpdateDeltaSeconds();
 
-    static uint64_t frameCount = 0;
-    static double totalTime = 0.0;
-
-    totalTime += elapsedTime;
-    frameCount++;
-
-    if ( totalTime > 1.0 )
-    {
-        double fps = frameCount / totalTime;
-
-        char buffer[512];
-        sprintf_s( buffer, "FPS: %f\n", fps );
-        OutputDebugStringA( buffer );
-
-        frameCount = 0;
-        totalTime = 0.0;
-    }
-
     // Update the camera.
     float speedMultipler = ( m_Shift ? 16.0f : 4.0f );
 

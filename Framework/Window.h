@@ -25,66 +25,33 @@
 #undef CreateWindow
 #endif
 
-// D3D
-#include <d3d12.h>
-#include <dxgi1_6.h>
-
-// ComPtr
-#include <wrl.h>
-using Microsoft::WRL::ComPtr;
-
-// Materials
-#include <Framework/Material/Texture.h>
-#include <Framework/Material/RenderTarget.h>
-
-#include <Framework/GUI.h>
-
 // Window class name. Used for registering / creating the window.
 constexpr wchar_t WINDOW_CLASS_NAME[] = L"DX12RenderWindowClass";
 
-// Back buffers in the swap chain. Not the limit on frames the CPU records ahead: that's MAX_FRAMES_IN_FLIGHT (Device.h).
-constexpr UINT8 SWAP_CHAIN_BUFFER_COUNT = 3;
 
-
+// The OS window: Win32 only (class, HWND, borderless fullscreen). No D3D12 or DXGI: the swap chain is SwapChain.
+// Owned by Application, which destroys the swap chain first. Main thread only.
 class DX12_FW_API Window 
 {
 public:
-	Window(UINT32 width, UINT32 height, bool vSync);
-	void InitAndCreate(HINSTANCE hInst, const wchar_t* windowTitle);
-	void Show() { ::ShowWindow(g_hWnd, SW_SHOW); }
-	virtual ~Window();
-	   
-	void   Update();
-	void   Resize(UINT32 width, UINT32 height);
-	UINT32 Present(const Texture& texture = Texture());
+	// Creates the window, hidden, with a client area of clientWidth x clientHeight.
+	// wndProc gets the window's messages, and userPtr is stored in GWLP_USERDATA for it, from Show() on.
+	Window(HINSTANCE hInst, const wchar_t* windowTitle, UINT32 clientWidth, UINT32 clientHeight, WNDPROC wndProc, void* userPtr);
+	~Window();
+
+	// Shows the window, then hands its messages to wndProc (see Show in Window.cpp for why in this order).
+	void Show();
 
 public:   // SET / GET
 	bool IsFullscreen() const			{ return g_Fullscreen; }
 	void ToggleFullscreen()				{ SetFullscreen(!g_Fullscreen); }
 	void SetFullscreen(bool fullscreen);
 
-	bool IsVSync() const				{ return m_VSync; }
-	void ToggleVSync()					{ m_VSync = !m_VSync; }
-	void SetVSync(bool vSync)			{ m_VSync = vSync; }
-
-	HWND GetWindowHandle()				{ return g_hWnd; }
-	UINT32 GetClientWidth() const		{ return m_ClientWidth; }
-	UINT32 GetClientHeight() const		{ return m_ClientHeight; }
-	void SetClientWidth(UINT32 width)	{ m_ClientWidth = width; }
-	void SetClientHeight(UINT32 height) { m_ClientHeight = height; }
-
-	UINT GetCurrentBackBufferIndex() const { return m_CurrentBackBufferIndex; }
-	const RenderTarget& GetRenderTarget() const;
-
-public:    // POINTER INJECTION
-	void SetUserPtr(void* userPtr);
-	void SetCustomWndProc(WNDPROC wndProc);
+	HWND GetWindowHandle() const		{ return g_hWnd; }
 
 protected: // HELPERS
 	void RegisterWindowClass(HINSTANCE hInst);
-	HWND CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle);
-	void CreateSwapChain();
-	void UpdateRenderTargetViews();
+	HWND CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle, UINT32 clientWidth, UINT32 clientHeight);
 
 private:
 	// Windows should not be copied.
@@ -94,23 +61,13 @@ private:
 private:
 	// Window handle
 	HWND    g_hWnd = nullptr;
-	UINT32  m_ClientWidth = 1920;
-	UINT32  m_ClientHeight = 1080;
 
-	UINT32	m_CurrentBackBufferIndex = 0;
-
-	// Can be toggled with the Alt+Enter or F11
+	// Can be toggled with the Alt+Enter or F11 (the samples call ToggleFullscreen; DXGI's own Alt+Enter, which would
+	// switch to exclusive fullscreen, is disabled in the SwapChain constructor).
 	bool g_Fullscreen = false;
 	// Window rectangle (used to toggle fullscreen state).
 	RECT g_WindowRect;
 
-	bool m_VSync = true;
-
-	ComPtr<IDXGISwapChain4> m_SwapChain;
-
-	Texture m_BackBufferTextures[SWAP_CHAIN_BUFFER_COUNT];
-	// Mutable to allow modification in a const function.
-	mutable RenderTarget m_RenderTarget;
-
-	GUI m_GUI;
+	WNDPROC m_WndProc;
+	void*   m_UserPtr;
 };

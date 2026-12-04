@@ -1,14 +1,5 @@
 #include "Window.h"
 
-#include <Framework/Common/Helpers.h>
-
-#include <Framework/Device.h>
-#include <Framework/CommandQueue.h>
-#include <Framework/CommandList.h>
-#include <Framework/Debugging/FrameCapture.h>
-#include <Framework/ResourceStateTracker.h>
-
-#include <cassert>
 #include <algorithm> // std::min and std::max.
 
 
@@ -17,26 +8,12 @@
 // =====================================================================================
 
 
-Window::Window(UINT32 width, UINT32 height, bool vSync) 
-	: m_ClientWidth(width)
-	, m_ClientHeight(height)
-	, m_VSync(vSync)
-{
-	for (int i = 0; i < SWAP_CHAIN_BUFFER_COUNT; ++i)
-	{
-		m_BackBufferTextures[i].SetName(L"Backbuffer[" + std::to_wstring(i) + L"]");
-	}
-}
-
-void Window::InitAndCreate(HINSTANCE hInst, const wchar_t* windowTitle)
+Window::Window(HINSTANCE hInst, const wchar_t* windowTitle, UINT32 clientWidth, UINT32 clientHeight, WNDPROC wndProc, void* userPtr)
+	: m_WndProc(wndProc)
+	, m_UserPtr(userPtr)
 {
 	RegisterWindowClass(hInst);
-	CreateWindow(hInst, windowTitle);
-	CreateSwapChain();
-
-	UpdateRenderTargetViews();
-
-	m_GUI.Initialize();
+	CreateWindow(hInst, windowTitle, clientWidth, clientHeight);
 }
 
 
@@ -50,114 +27,15 @@ Window::~Window()
 }
 
 
-// =====================================================================================
-//										MAIN 
-// =====================================================================================
-
-void Window::Update()
+void Window::Show()
 {
-	m_GUI.NewFrame();
-}
+	::ShowWindow(g_hWnd, SW_SHOW);
 
-// A resize event is triggered when the window is created the first time. 
-// It is also triggered when switching to full-screen mode or if the user 
-// resizes the window by dragging the window border frame while in windowed mode.
-// The Resize function will resize the swap chain buffers if the client area of 
-// the window changes.
-void Window::Resize(UINT32 width, UINT32 height)
-{
-	if (m_ClientWidth == width && m_ClientHeight == height)
-	{
-		return;
-	}
-
-	// Flush the GPU Command Queue to make sure the swap chain's back buffers are not being referenced by an in-flight command list.
-	Device::Get().Flush();
-
-	// Release all references to back buffer textures.
-	m_RenderTarget.AttachTexture(Color0, Texture());
-	for (int i = 0; i < SWAP_CHAIN_BUFFER_COUNT; ++i)
-	{
-		ResourceStateTracker::RemoveGlobalResourceState(m_BackBufferTextures[i].GetD3D12Resource().Get());
-		m_BackBufferTextures[i].Reset();
-	}
-
-	// Don't allow 0 size swap chain back buffers.
-	m_ClientWidth = std::max(1u, width);
-	m_ClientHeight = std::max(1u, height);
-
-	DXGI_SWAP_CHAIN_DESC swapChainDesc = {};
-	ThrowIfFailed(m_SwapChain->GetDesc(&swapChainDesc));
-	ThrowIfFailed(m_SwapChain->ResizeBuffers(swapChainDesc.BufferCount, m_ClientWidth, m_ClientHeight, swapChainDesc.BufferDesc.Format, swapChainDesc.Flags));
-
-	m_CurrentBackBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
-
-	UpdateRenderTargetViews();
-}
-
-
-UINT32 Window::Present(const Texture& texture)
-{
-	Device&       device       = Device::Get();
-	CommandQueue& commandQueue = device.GetQueue(D3D12_COMMAND_LIST_TYPE_DIRECT);
-	auto commandList = commandQueue.GetCommandList();
-	
-	auto& backBuffer = m_BackBufferTextures[m_CurrentBackBufferIndex];
-
-	if (texture.IsValid())
-	{
-		if (texture.GetD3D12ResourceDesc().SampleDesc.Count > 1)
-		{
-			commandList->ResolveSubresource(backBuffer, texture);
-		}
-		else
-		{
-			commandList->CopyResource(backBuffer, texture);
-		}
-	}
-
-	RenderTarget renderTarget;
-	renderTarget.AttachTexture(AttachmentPoint::Color0, backBuffer);
-
-	// The frame saved by --capture must not contain the GUI.
-	const bool captureFrame = FrameCapture::Get().IsCaptureFrame();
-	if (!captureFrame)
-	{
-		m_GUI.Render(commandList, renderTarget);
-	}
-
-	commandList->TransitionBarrier(backBuffer, D3D12_RESOURCE_STATE_PRESENT);
-	commandQueue.ExecuteCommandList(commandList);
-
-	if (captureFrame)
-	{
-		FrameCapture::Get().CaptureAndExit(backBuffer.GetD3D12Resource().Get()); // does not return
-	}
-
-	// If tearing is supported, it is recommended to always use the 
-	// DXGI_PRESENT_ALLOW_TEARING flag when presenting with a sync interval of 0.
-	// The requirements for using the DXGI_PRESENT_ALLOW_TEARING flag when 
-	// presenting are :
-	//
-	//		- The swap chain must be created with the DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING flag.
-	//		- The sync interval passed into Present(or Present1) must be 0.
-	//		- The DXGI_PRESENT_ALLOW_TEARING flag cannot be used in an application that is 
-	//			currently in full screen exclusive mode (set by calling SetFullscreenState(TRUE)).
-	//			It can only be used in windowed mode.To use this flag in 
-	//			full screen Win32 apps, the application should present 
-	//			to a fullscreen borderless window and disable automatic Alt + Enter 
-	//			fullscreen switching using  IDXGIFactory::MakeWindowAssociation.
-	UINT syncInterval = m_VSync ? 1 : 0;
-	UINT presentFlags = device.GetCaps().TearingSupported && !m_VSync ? DXGI_PRESENT_ALLOW_TEARING : 0;
-	ThrowIfFailed(m_SwapChain->Present(syncInterval, presentFlags));
-
-	// Blocks while MAX_FRAMES_IN_FLIGHT frames are queued on the GPU.
-	device.EndFrame();
-
-	// The flip model doesn't promise a sequential order of back buffers: ask the swap chain.
-	m_CurrentBackBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
-
-	return m_CurrentBackBufferIndex;
+	// Only now do the messages go to wndProc. ShowWindow sends WM_SIZE synchronously, and the sample's OnResize must not
+	// run before its LoadContent (Game::Run, later). The first WM_PAINT is posted instead, so it is handled by the
+	// message loop, after LoadContent.
+	SetWindowLongPtr(g_hWnd, GWLP_USERDATA, (LONG_PTR)m_UserPtr);	// WndProc is static: this is how it finds its object
+	SetWindowLongPtr(g_hWnd, GWLP_WNDPROC, (LONG_PTR)m_WndProc);
 }
 
 
@@ -175,7 +53,7 @@ void Window::RegisterWindowClass(HINSTANCE hInst)
 
 	windowClass.cbSize	= sizeof(WNDCLASSEX);
 	windowClass.style	= CS_HREDRAW | CS_VREDRAW;
-	//windowClass.lpfnWndProc = &WndProc; // declared in Aplication::WndProc
+	// Default until Show() installs the caller's WndProc.
 	windowClass.lpfnWndProc = DefWindowProc;
 	windowClass.cbClsExtra	= 0;
 	windowClass.cbWndExtra	= 0;
@@ -200,7 +78,7 @@ void Window::RegisterWindowClass(HINSTANCE hInst)
 }
 
 
-HWND Window::CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle)
+HWND Window::CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle, UINT32 clientWidth, UINT32 clientHeight)
 {
 	// The GetSystemMetrics() - retrieves specific system metric information. 
 	// the SM_CXSCREEN and SM_CYSCREEN system metric are used to retrieve 
@@ -212,7 +90,7 @@ HWND Window::CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle)
 	//		based on the desired client-rectangle size, the AdjustWindowRect function is used.
 	// The WS_OVERLAPPEDWINDOW window style describes a window that can be 
 	//		minimized, and maximized, and has a thick window frame.
-	RECT windowRect = { 0, 0, static_cast<LONG>(m_ClientWidth), static_cast<LONG>(m_ClientHeight) };
+	RECT windowRect = { 0, 0, static_cast<LONG>(clientWidth), static_cast<LONG>(clientHeight) };
 	::AdjustWindowRect(&windowRect, WS_OVERLAPPEDWINDOW, FALSE);
 
 	int windowWidth = windowRect.right - windowRect.left;
@@ -247,100 +125,6 @@ HWND Window::CreateWindow(HINSTANCE hInst, const wchar_t* windowTitle)
 	::GetWindowRect(g_hWnd, &g_WindowRect);
 
 	return g_hWnd;
-}
-
-
-// The primary purpose of the swap chain is to present the rendered image to the screen. 
-void Window::CreateSwapChain()
-{
-	Device&        device  = Device::Get();
-	IDXGIFactory5* factory = device.GetFactory();
-
-	// SwapEffect:
-	//
-	// To achieve maximum frame rates while rendering with vsync - off[19], the DXGI_SWAP_EFFECT_FLIP_DISCARD
-	//		flip model should be used.The discard means that if the previously presented frame is still in 
-	//		the queue to be presented, then that frame will be discarded and the next frame will be put 
-	//		directly to the front of the presentation queue.
-	//
-	// When using the DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL 
-	//		presentation model, the DXGI runtime will place the presented frame at the end of the presentation
-	//		queue.Using this presentation model may cause presentation lag when there are no more buffers to 
-	//		utilize as the next back buffer(the IDXGISwapChain1::Present1 method will likely block the calling 
-	//		thread until a buffer can be made available).
-	DXGI_SWAP_CHAIN_DESC1 swapChainDesc = {};
-	swapChainDesc.Width = m_ClientWidth;
-	swapChainDesc.Height = m_ClientHeight;
-	swapChainDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
-	swapChainDesc.Stereo = FALSE;
-	// Describes multi-sampling parameters:	
-	// This member is valid only with bit-block transfer (bitblt) model swap chains. 
-	// When using flip model swap chain, this member must be specified as {1, 0}.
-	swapChainDesc.SampleDesc = { 1, 0 };  // multi-sampling parameters {Count, Quality};
-	swapChainDesc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-	// The number of buffers in the swap chain. When you create a full-screen swap chain, 
-	//		you typically include the front buffer in this value. 
-	// The minimum number of buffers When using the flip presentation model is two.
-	swapChainDesc.BufferCount = SWAP_CHAIN_BUFFER_COUNT;
-	swapChainDesc.Scaling = DXGI_SCALING_STRETCH;
-	swapChainDesc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
-	swapChainDesc.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
-	// It is recommended to always allow tearing if tearing support is available.
-	swapChainDesc.Flags = device.GetCaps().TearingSupported ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0;
-
-	ID3D12CommandQueue* pCommandQueue = device.GetQueue(D3D12_COMMAND_LIST_TYPE_DIRECT).GetD3D12CommandQueue().Get();
-	ThrowIfFailed(pCommandQueue, "Can't be NULL or SwapChain won't be created.");
-
-	ComPtr<IDXGISwapChain1> swapChain1;
-	ThrowIfFailed(factory->CreateSwapChainForHwnd(
-		pCommandQueue,	// cannot be NULL !!!
-		g_hWnd,
-		&swapChainDesc,
-		nullptr,		// optional param to create a full-screen swap chain. Set it to NULL to create a windowed swap chain.
-		nullptr,
-		&swapChain1));
-
-	// Disable the Alt+Enter fullscreen toggle feature. Switching to fullscreen will be handled manually.
-	ThrowIfFailed(factory->MakeWindowAssociation(g_hWnd, DXGI_MWA_NO_ALT_ENTER));
-
-	ThrowIfFailed(swapChain1.As(&m_SwapChain));
-
-	// To render to the swap chain's back buffers, a render target view (RTV) needs to be created for each of the swap chain's back buffers.
-	m_CurrentBackBufferIndex = m_SwapChain->GetCurrentBackBufferIndex();
-}
-
-
-void Window::UpdateRenderTargetViews()
-{
-	for (int i = 0; i < SWAP_CHAIN_BUFFER_COUNT; ++i)
-	{
-		ComPtr<ID3D12Resource> backBuffer;
-		ThrowIfFailed(m_SwapChain->GetBuffer(i, IID_PPV_ARGS(&backBuffer)));
-
-		ResourceStateTracker::AddGlobalResourceState(backBuffer.Get(), D3D12_RESOURCE_STATE_COMMON);
-
-		m_BackBufferTextures[i].SetD3D12Resource(backBuffer);
-		m_BackBufferTextures[i].CreateViews();
-	}
-}
-
-
-// =====================================================================================
-//							  Pointer Injections
-// =====================================================================================
-
-
-void Window::SetUserPtr(void* userPtr)
-{
-	// inject Application pointer into window
-	SetWindowLongPtr(g_hWnd, GWLP_USERDATA, (LONG_PTR)userPtr);
-}
-
-
-void Window::SetCustomWndProc(WNDPROC wndProc)
-{
-	// Reset the Default WndProc of the window to app's static method
-	SetWindowLongPtr(g_hWnd, GWLP_WNDPROC, (LONG_PTR)wndProc);
 }
 
 
@@ -446,10 +230,4 @@ void Window::SetFullscreen(bool fullscreen)
 			::ShowWindow(g_hWnd, SW_NORMAL);
 		}
 	}
-}
-
-const RenderTarget& Window::GetRenderTarget() const
-{
-	m_RenderTarget.AttachTexture(AttachmentPoint::Color0, m_BackBufferTextures[m_CurrentBackBufferIndex]);
-	return m_RenderTarget;
 }
