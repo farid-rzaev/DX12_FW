@@ -15,22 +15,28 @@
 #include <Framework/Game.h>
 
 #include <DirectXMath.h>
+#include <DirectXCollision.h>
 
+#include <Framework/Shaders/LightingViewModes.hlsli>
+
+// The values come from the one list shared with HLSL (LightingViewModes.hlsli); add new modes there.
 enum class LightingViewMode : uint32_t
 {
-    Final = 0,           // Normal lit output
-    Albedo,              // [RT0] Raw albedo - catches texture/material issues
-    Normals,             // [RT1] World-space normals as color - catches normal bugs
-    PBR,                 // [RT2] Roughness/Metalness/Emissive
-    Depth,               // Linear or Raw depth
-    DirectDiffuse,       // Lighting: Direct Diffuse  term only
-    DirectSpecular,      // Lighting: Direct Specular term only
-    IndirectDiffSpecIBL, // Lighting: IndirectDiffuseIBL + IndirectSpecularIBL from image-based lighting
-    IndirectDiffuseIBL,  // Lighting: Indirect Diffuse from image-based lighting
-	IndirectSpecularIBL, // Lighting: Indirect Specular from image-based lighting
-    AO_Raw,              // AmbientOcclusion: Raw
-    AO_Blurred,          // AmbientOcclusion: Blurred
-    Count
+    Final                = LVM_FINAL,                   // Normal lit output
+    Albedo               = LVM_ALBEDO,                  // [RT0] Raw albedo - catches texture/material issues
+    Normals              = LVM_NORMALS,                 // [RT1] World-space normals as color - catches normal bugs
+    PBR                  = LVM_PBR,                     // [RT2] Roughness/Metalness/Emissive
+    Depth                = LVM_DEPTH,                   // Linear or Raw depth
+    DirectDiffuse        = LVM_DIRECT_DIFFUSE,          // Lighting: Direct Diffuse  term only
+    DirectSpecular       = LVM_DIRECT_SPECULAR,         // Lighting: Direct Specular term only
+    IndirectDiffSpecIBL  = LVM_INDIRECT_DIFF_SPEC_IBL,  // Lighting: IndirectDiffuseIBL + IndirectSpecularIBL from image-based lighting
+    IndirectDiffuseIBL   = LVM_INDIRECT_DIFFUSE_IBL,    // Lighting: Indirect Diffuse from image-based lighting
+    IndirectSpecularIBL  = LVM_INDIRECT_SPECULAR_IBL,   // Lighting: Indirect Specular from image-based lighting
+    AO_Raw               = LVM_AO_RAW,                  // AmbientOcclusion: Raw
+    AO_Blurred           = LVM_AO_BLURRED,              // AmbientOcclusion: Blurred
+    ShadowMap            = LVM_SHADOW_MAP,              // The sun's shadow map (depth; brightest = empty)
+    ShadowFactor         = LVM_SHADOW_FACTOR,           // Sun shadow factor (brightest = lit)
+    Count                = LVM_COUNT
 };
 
 const bool g_CaptureGPUTraceOnLoadAssets = false;
@@ -72,6 +78,11 @@ protected:
 
     void OnGUI();
 
+    // World matrix of the whole scene: a uniform scale of 0.1.
+    // Sponza.gltf is modelled about 10x larger than the units this sample's camera speed and clip planes are tuned for.
+    // The G-buffer pass, the shadow pass and m_SceneBoundsWS all use it, so the scale lives in one place.
+    static DirectX::XMMATRIX SceneWorldMatrix();
+
 private: /* IBL - Indirect Diffuse and Specular IBLs */
     Texture m_IrradianceCubemap;
     Texture m_SpecularPrefilterCubemap;
@@ -88,6 +99,37 @@ private: /* DEFERRED RENDERING */
     PipelineStage m_GBufferStage;
     PipelineStage m_DeferredLightingStage;
 
+private: /* SUN + SHADOW MAP */
+
+    // One orthographic depth map fitted to the whole scene (not the camera):
+    //    Probe captures in later stages look in every direction from anywhere, so the map must not depend on the camera.
+    //    Never resized with the render scale.
+    static const uint32_t SHADOW_MAP_SIZE = 4096;
+    RenderTarget m_SunShadowMap;                    // depth-only, D32_FLOAT (resource R32_TYPELESS), SRV R32_FLOAT
+    PipelineStage m_ShadowDepthStage;
+    PipelineStage m_DebugGrayStage;                 // single-channel texture as gray: AO views and the ShadowMap view
+
+    DirectX::BoundingBox m_SceneBoundsWS;           // world-space union of every mesh part's bounds (set in LoadContent)
+
+    // Sun. Direction angles: azimuth from +Z toward +X, elevation above the horizon.
+    float m_SunAzimuthDeg    = 200.0f;
+    float m_SunElevationDeg  = 70.0f;
+    DirectX::XMFLOAT3 m_SunColor = DirectX::XMFLOAT3(1.0f, 0.95f, 0.85f);
+    float m_SunIntensity     = 8.0f;
+    DirectionalLight m_Sun;                         // filled in OnUpdate from the values above
+
+    // Shadow controls (texels = texels of the shadow map).
+    bool  m_ShadowsEnabled     = true;
+    float m_ShadowBiasTexels   = 1.0f;
+    float m_NormalOffsetTexels = 1.0f;
+    float m_PCFRadiusTexels    = 1.5f;
+    DirectX::XMMATRIX m_ShadowViewProjection;       // light view-projection of the fit, without the world matrix
+    float m_ShadowTexelWorldSize = 0.0f;            // world units per shadow texel (the larger of the two sides)
+    float m_ShadowDepthRangeWorld = 1.0f;           // world length of the box along the light direction
+
+    // Preview of what a probe capture sees: the point and spot lights are left out (they are unshadowed and would leak into GI).
+    bool m_ExcludeLocalLights = false;
+
 private: /* SSAO */
 
     RenderTarget m_SSAORawRT;       // R8_UNORM Color0 - SSAO_PS output
@@ -96,7 +138,6 @@ private: /* SSAO */
 
     PipelineStage m_SSAOStage;
     PipelineStage m_SSAOBlurStage;
-    PipelineStage m_SSAODebugCopyStage;
 
     // 4x4 R32G32B32A32_FLOAT, tiled random rotation vectors
     Texture m_SSAONoiseTexture;

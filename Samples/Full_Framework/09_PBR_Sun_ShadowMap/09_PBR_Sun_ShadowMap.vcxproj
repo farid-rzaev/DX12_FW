@@ -163,7 +163,9 @@
     <FxCompile Include="Shaders\Skybox_PS.hlsl" />
     <FxCompile Include="Shaders\Skybox_VS.hlsl" />
     <FxCompile Include="Shaders\SSAOBlur_PS.hlsl" />
-    <FxCompile Include="Shaders\SSAODebugCopy_PS.hlsl" />
+    <FxCompile Include="Shaders\DebugGray_PS.hlsl" />
+    <FxCompile Include="Shaders\ShadowDepth_VS.hlsl" />
+    <FxCompile Include="Shaders\ShadowDepth_PS.hlsl" />
     <FxCompile Include="Shaders\SSAO_PS.hlsl" />
   </ItemGroup>
   <ItemGroup>
@@ -182,6 +184,8 @@
     <ClInclude Include="Src\Stages\DeferredStages.h" />
     <ClInclude Include="Src\Stages\FullscreenStage.h" />
     <ClInclude Include="Src\Stages\SSAOStages.h" />
+    <None Include="Shaders\AlphaTest.hlsli" />
+    <None Include="Shaders\SunShadow.hlsli" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

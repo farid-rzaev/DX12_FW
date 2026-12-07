@@ -3,6 +3,10 @@
 // --------------------------------------------------------------------------------
 #define ACTIVATE_IBL
 
+#include "Framework/Shaders/BRDF.hlsli"              // PI, D_GGX, F_Schlick, G_SmithGGX_Direct, CookTorranceSpecular
+#include "Framework/Shaders/LightingViewModes.hlsli"  // LVM_*
+#include "SunShadow.hlsli"                            // ShadowParams, SunShadowFactor
+
 struct PointLight
 {
     float4 PositionWS;
@@ -23,84 +27,33 @@ struct SpotLight
     float Padding;
 };
 
+// Mirrors DirectionalLight in Framework/Gameplay/Light.h.
+struct DirectionalLight
+{
+    float3 DirectionWS;   // unit vector from the surface TOWARD the sun
+    float  Intensity;
+    float3 Color;
+    float  _Padding;
+};
+
 struct DeferredLightingCommon
 {
     matrix InverseViewProjectionMatrix;
-    //----------------------------------- (16*4 byte boundary)
+    //----- (16*4 byte boundary) -----
     float3 CameraPositionWS;
     uint LightingViewMode;
-    // ---------------------------------- (16 byte boundary)
+    //-----  (16 byte boundary)  -----
+    DirectionalLight Sun;             // the sun: see DirectionalLight in Light.h for the convention
+    //----- (16*2 byte boundary) -----
     uint NumPointLights;
     uint NumSpotLights;
-    uint2 _Padding;
-    //----------------------------------- (16 byte boundary)
+    uint2 _Padding;                   // the struct's tail padding: keeps its size a multiple of 16 bytes
+    //-----  (16 byte boundary)  -----
 };
 
 // --------------------------------------------------------------------------------
 //                                    FUNCs
 // --------------------------------------------------------------------------------
-
-static const float PI = 3.14159265359;
-
-// GGX Normal Distribution Function
-float D_GGX(float NdotH, float roughness)
-{
-    float a = roughness * roughness;
-    float a2 = a * a;
-    float d = (NdotH * NdotH) * (a2 - 1.0) + 1.0;
-    return a2 / (PI * d * d);
-}
-
-// Smith-GGX Geometry (Schlick approximation)
-float G_SmithGGX(float NdotV, float NdotL, float roughness)
-{
-    float r = roughness + 1.0;
-    float k = (r * r) / 8.0;
-    float gv = NdotV / (NdotV * (1.0 - k) + k);
-    float gl = NdotL / (NdotL * (1.0 - k) + k);
-    return gv * gl;
-}
-
-// Schlick approximation of Fresnel
-float3 F_Schlick(float HdotV, float3 F0)
-{
-    return F0 + (1.0 - F0) * pow(saturate(1.0 - HdotV), 5.0);
-}
-
-  // Full Cook-Torrance specular lobe
-float3 CookTorranceSpecular(float3 N, float3 H, float3 V, float3 L, float3 F0, float roughness, out float3 F_out)
-{
-    float NdotH = saturate(dot(N, H));
-    float NdotV = saturate(dot(N, V)) + 1e-5;
-    float NdotL = saturate(dot(N, L)) + 1e-5;
-    float HdotV = saturate(dot(H, V));
-    
-    // Surface Roughness
-    float D = D_GGX(NdotH, roughness);
-    
-    // Geometric Self-Shadowing (tiny shadows cast by the surface itself)
-    //   Tells how much of the surface is actually visible to both the light and camera.
-    // --
-    // Note: G_SmithGGX is the most expensive part of the shader, so we use a Schlick approximation here for better performance.
-    // The original Smith GGX geometry function involves a costly double loop, but the Schlick approximation provides a good balance between accuracy and performance.
-    float G = G_SmithGGX(NdotV, NdotL, roughness);
-    
-    // Both D & G are used in the Cook-Torrance formula to produce realistic specular highlights that vary based on:
-    //  - Surface roughness
-    //  - Viewing angle
-    //  - Light direction
-    // This creates the difference between a shiny plastic ball and a rough rubber ball under the same lighting.
-    
-    float3 F = F_Schlick(HdotV, F0);
-    
-    // Summary of the Cook-Torrance BRDF:
-    //   - So F is the Fresnel (specular) term
-    //   - D+G are the shape/visibility parts of the specular lobe, 
-    // and the diffuse term is derived from (1 - F)
-
-    F_out = F;
-    return (D * G * F) / (4.0 * NdotV * NdotL);
-}
 
 float DoAttenuation(float attenuation, float distance)
 {
@@ -131,6 +84,7 @@ float3 OctahedralDecode(float2 f)
 // --------------------------------------------------------------------------------
 
 ConstantBuffer<DeferredLightingCommon> LightPropertiesCB : register(b0);
+ConstantBuffer<ShadowParams>           ShadowCB          : register(b1);
 
 StructuredBuffer<PointLight> PointLights                 : register(t0);
 StructuredBuffer<SpotLight> SpotLights                   : register(t1);
@@ -146,10 +100,12 @@ TextureCube<float4> SpecularPrefilterCube                : register(t7);
 Texture2D<float2> BrdfLut                                : register(t8);
 
 Texture2D<float> ScreenSpaceAO                           : register(t9);  // Blurred SSAO, 1 = unoccluded
+Texture2D<float> ShadowMap                               : register(t10); // Sun shadow map, standard depth
 
 // Samplers
 SamplerState PointClampSampler                           : register(s0);
 SamplerState linearClampSampler                          : register(s1);  // for LUT
+SamplerComparisonState ShadowCmpSampler                  : register(s2);  // LESS_EQUAL, bilinear, white border (outside the map = lit)
 
 // --------------------------------------------------------------------------------
 //                                    MAIN
@@ -180,10 +136,10 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     
     uint lightingViewMode = LightPropertiesCB.LightingViewMode;
     // --
-    if (lightingViewMode == 1) return float4(albedo, 1.0);                          // Albedo
-    if (lightingViewMode == 2) return float4(normalWS * 0.5 + 0.5, 1.0);            // Normals
-    if (lightingViewMode == 3) return float4(pbrData.r, pbrData.g, pbrData.b, 1.0); // PBR
-    if (lightingViewMode == 4)                                                      // Depth
+    if (lightingViewMode == LVM_ALBEDO) return float4(albedo, 1.0);                       // Albedo
+    if (lightingViewMode == LVM_NORMALS) return float4(normalWS * 0.5 + 0.5, 1.0);        // Normals
+    if (lightingViewMode == LVM_PBR) return float4(pbrData.r, pbrData.g, pbrData.b, 1.0); // PBR
+    if (lightingViewMode == LVM_DEPTH)                                                    // Depth
     {
         // Raw NDC depth hwDepth in [0, 1] can be hard to read. A simple linear depth is better for visualization:
         float linearDepth = length(LightPropertiesCB.CameraPositionWS - positionWS); // view-space depth
@@ -316,6 +272,26 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     
     float3 F0 = lerp(float3(0.04, 0.04, 0.04), albedo, metalness);
     
+    // Sun: the same Cook-Torrance as the other lights, scaled by the shadow factor. Only the sun is shadowed;
+    // SSAO doesn't touch it (it only occludes ambient light).
+    float3 sunL      = LightPropertiesCB.Sun.DirectionWS;
+    float  sunShadow = SunShadowFactor(ShadowMap, ShadowCmpSampler, ShadowCB, positionWS.xyz, normalWS);
+    if (lightingViewMode == LVM_SHADOW_FACTOR) return float4(sunShadow.xxx, 1.0);   // Debug: brightest = lit
+    {
+        float3 H      = normalize(V + sunL);
+        float  NdotL  = saturate(dot(normalWS, sunL));
+
+        float3 F;
+        float3 spec  = CookTorranceSpecular(normalWS, H, V, sunL, F0, roughness, F);
+        float3 kD    = (1.0 - F) * (1.0 - metalness);
+        float3 diff  = kD * albedo / PI;
+
+        float3 sunRadiance = (NdotL * sunShadow) * LightPropertiesCB.Sun.Color * LightPropertiesCB.Sun.Intensity;
+
+        diffuseAccum  += diff * sunRadiance;
+        specularAccum += spec * sunRadiance;
+    }
+
     // Point lights
     for (uint i = 0; i < LightPropertiesCB.NumPointLights; ++i)
     {
@@ -401,18 +377,17 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
 #endif
     
     
-    if (lightingViewMode == 5) return float4(diffuseAccum, 1.0);   // Lighting: diffuse  term only
-    if (lightingViewMode == 6) return float4(specularAccum, 1.0);  // Lighting: specular term only
+    if (lightingViewMode == LVM_DIRECT_DIFFUSE) return float4(diffuseAccum, 1.0);                                     // Lighting: diffuse  term only
+    if (lightingViewMode == LVM_DIRECT_SPECULAR) return float4(specularAccum, 1.0);                                   // Lighting: specular term only
  #if !defined(ACTIVATE_IBL)
-    if (lightingViewMode == 7) return float4(ambient, 1.0);                                  // Lighting: ambient  term only
+    if (lightingViewMode == LVM_INDIRECT_DIFF_SPEC_IBL) return float4(ambient, 1.0);                                  // Lighting: ambient  term only
 #else
-    if (lightingViewMode == 7) return float4(indirectDiffuseIBL + indirectSpecularIBL, 1.0); // Lighting: Indirect Diffuse + Indirect Specular from image-based lighting
-    if (lightingViewMode == 8) return float4(indirectDiffuseIBL, 1.0);                       // Lighting: Indirect Diffuse lighting from image-based lighting
-    if (lightingViewMode == 9) return float4(indirectSpecularIBL, 1.0);                      // Lighting: Indirect Specular lighting from image-based lighting
+    if (lightingViewMode == LVM_INDIRECT_DIFF_SPEC_IBL) return float4(indirectDiffuseIBL + indirectSpecularIBL, 1.0); // Lighting: Indirect Diffuse + Indirect Specular from image-based lighting
+    if (lightingViewMode == LVM_INDIRECT_DIFFUSE_IBL) return float4(indirectDiffuseIBL, 1.0);                         // Lighting: Indirect Diffuse lighting from image-based lighting
+    if (lightingViewMode == LVM_INDIRECT_SPECULAR_IBL) return float4(indirectSpecularIBL, 1.0);                       // Lighting: Indirect Specular lighting from image-based lighting
 #endif
     
     // Final color: ambient + diffuse + specular
-    //float3 finalColor = (ambient + diffuseAccum + specularAccum) * albedo.rgb;
  #if !defined(ACTIVATE_IBL)
     float3 finalColor = ambient * albedo + diffuseAccum + specularAccum;
 #else

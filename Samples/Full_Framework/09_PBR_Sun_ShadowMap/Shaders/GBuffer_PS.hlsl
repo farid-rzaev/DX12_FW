@@ -1,3 +1,5 @@
+#include "AlphaTest.hlsli"
+
 struct GBufferPSInput
 {
     //float4 PositionVS : POSITION;
@@ -75,7 +77,7 @@ GBufferOutput main(GBufferPSInput IN)
     // 1. GBuffer_PS_Opaque (no clip) 
     // 2. GBuffer_PS_AlphaTest (with clip)
     // We would also need to sort m_LoadedMeshParts by whether they need alpha testing, and draw them in two separate loops in the Render() function.
-    clip(diffuse.a - 0.1f);
+    clip(diffuse.a - ALPHA_TEST_THRESHOLD);
     
     float3 albedo    = (MaterialCB.Diffuse * diffuse).rgb;
     float3 normalWS  = normalize(IN.NormalWS);

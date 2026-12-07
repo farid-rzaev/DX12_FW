@@ -247,6 +247,8 @@ xcopy /Y /D "$(WindowsSdkDir)Redist\D3D\x64\dxil.dll" "$(OutDir)."
     </ProjectReference>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Framework\Shaders\BRDF.hlsli" />
+    <None Include="Framework\Shaders\LightingViewModes.hlsli" />
     <None Include="Framework\Shaders\IBL\IBL_Helpers.hlsli" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />

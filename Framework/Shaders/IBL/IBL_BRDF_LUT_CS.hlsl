@@ -175,17 +175,7 @@
 //  If one wants to stay consistent with the derivation, could just use: F0 instead of F_ibl.
 
 // -----------------------------------------------------------------------------------------------------------------------------------
-float GeometrySchlickGGX(float NdotV, float roughness)
-{
-    float r = roughness;
-    float k = (r * r) * 0.5;
-    return NdotV / (NdotV * (1.0 - k) + k);
-}
-
-float GeometrySmith(float NdotV, float NdotL, float roughness)
-{
-    return GeometrySchlickGGX(NdotV, roughness) * GeometrySchlickGGX(NdotL, roughness);
-}
+// Geometry term: G_SmithGGX_IBL (k = roughness^2 / 2) from BRDF.hlsli.
 
 RWTexture2D<float2> OutBRDFLUT : register(u0);
 
@@ -242,9 +232,9 @@ void main(uint3 DTid : SV_DispatchThreadID)
 
         if (NdotL > 0.0)
         {
-            float G = GeometrySmith(NdotV, NdotL, roughness);
+            float G = G_SmithGGX_IBL(NdotV, NdotL, roughness);
             float G_Vis = (G * VdotH) / max(NdotH * NdotV, 1e-5);
-            float Fc = pow(1.0 - VdotH, 5.0);
+            float Fc = F_SchlickWeight(VdotH);
 
             A += (1.0 - Fc) * G_Vis;
             B += Fc * G_Vis;

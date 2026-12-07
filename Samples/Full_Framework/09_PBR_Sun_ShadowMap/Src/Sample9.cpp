@@ -21,6 +21,8 @@ using namespace Microsoft::WRL;
 using namespace DirectX;
 
 #include <algorithm> // For std::min and std::max.
+#include <cfloat>
+#include <cmath>
 #include <cstring>   // For memcmp.
 #include <random>
 #include <tuple>
@@ -54,9 +56,33 @@ struct DeferredLightingCommon
     XMFLOAT3 CameraPositionWS;
 	uint32_t LightingViewMode;
 
+    DirectionalLight Sun; // 32 bytes, mirrors DirectionalLight in DeferredLighting_PS.hlsl
+
     uint32_t NumPointLights;
     uint32_t NumSpotLights;
 	uint32_t _Padding[2]; // Pad to 16-byte boundary
+};
+static_assert(sizeof(DeferredLightingCommon) == 128, "Must match DeferredLightingCommon in DeferredLighting_PS.hlsl");
+
+// Mirrors ShadowParams in SunShadow.hlsli (96 bytes).
+struct ShadowParams
+{
+    XMMATRIX ShadowViewProjection;
+
+    float    DepthBias;          // shadow depth units [0,1]
+    float    NormalOffsetWS;     // world units
+    float    PCFRadiusTexels;
+    float    InvShadowMapSize;
+
+    uint32_t ShadowsEnabled;
+    uint32_t _Pad[3];
+};
+static_assert(sizeof(ShadowParams) == 96, "Must match ShadowParams in SunShadow.hlsli");
+
+// Mirrors cbuffer ShadowDepthMat in ShadowDepth_VS.hlsl.
+struct ShadowDepthMat
+{
+    XMMATRIX WorldLightViewProjection;
 };
 
 // Mirrors cbuffer SSAOParams in SSAO_PS.hlsl.
@@ -180,9 +206,83 @@ XMMATRIX XM_CALLCONV LookAtMatrix(FXMVECTOR Position, FXMVECTOR Direction, FXMVE
 }
 
 
+// Fit of the sun's orthographic shadow map to the scene.
+struct DirectionalShadowFit
+{
+    XMMATRIX ViewProjection;     // world -> shadow clip space
+    float    TexelWorldSize;     // world units per shadow texel (the larger of the two sides)
+    float    DepthRangeWorld;    // world length of the box along the light direction
+};
+
+// Builds the sun's view-projection from the scene's world bounds and the direction TOWARD the sun.
+// 1. A function of (bounds, direction) on purpose: it is called every frame, so a scene whose bounds or sun change
+//    (animation, later stages) needs no other code.
+// 2. The 8 corners of the world AABB are moved into the sun camera's space (x right, y up, z away from the sun);
+//    their min/max form the orthographic box. Its near plane (lo.z) touches the AABB corner closest to the sun,
+//    its far plane (hi.z) the corner furthest from it; they become shadow depth 0 and 1.
+//    A bounding sphere would keep the map's world size constant while the sun rotates, but it covers more area for
+//    Sponza (a long, flat hall): about 35% more at the default sun, up to ~2.5x for a high sun. Every texel would
+//    be coarser.
+// 3. The map is square but the box is not, so a texel is rectangular in world units. TexelWorldSize is the larger
+//    side: the biases are given in texels and must cover the coarser axis.
+// 4. Margins (padTexels on x/y, 1% on z): see the comments where they are applied.
+static DirectionalShadowFit FitDirectionalShadow(const BoundingBox& boundsWS, FXMVECTOR towardSun, uint32_t mapSize, float padTexels)
+{
+    const XMVECTOR dir = XMVector3Normalize(towardSun);
+    // Looking straight down (or up) makes (0,1,0) a degenerate up vector.
+    const XMVECTOR up  = std::fabs(XMVectorGetY(dir)) > 0.99f ? XMVectorSet(0, 0, 1, 0) : XMVectorSet(0, 1, 0, 0);
+    const XMMATRIX view = XMMatrixLookToLH(XMLoadFloat3(&boundsWS.Center), XMVectorNegate(dir), up);
+
+    XMFLOAT3 corners[BoundingBox::CORNER_COUNT];
+    boundsWS.GetCorners(corners);
+
+    XMVECTOR mn = XMVectorReplicate(FLT_MAX);
+    XMVECTOR mx = XMVectorReplicate(-FLT_MAX);
+    for (const XMFLOAT3& corner : corners)
+    {
+        const XMVECTOR p = XMVector3TransformCoord(XMLoadFloat3(&corner), view);
+        mn = XMVectorMin(mn, p);
+        mx = XMVectorMax(mx, p);
+    }
+
+    XMFLOAT3 lo, hi;
+    XMStoreFloat3(&lo, mn);
+    XMStoreFloat3(&hi, mx);
+
+    const float texelX = (hi.x - lo.x) / mapSize;
+    const float texelY = (hi.y - lo.y) / mapSize;
+    // Margin on x/y, in texels because the PCF kernel's reach is in texels: the taps of a point at the box's edge
+    // stay inside the map (see the call site for the budget). If a tap still lands outside, the SAMPLER returns its
+    // white border (1.0 = lit), so that border must stay white. The shadow result is the same either way: the border
+    // equals an empty texel, and nothing casts a shadow beyond the scene's box.
+    lo.x -= padTexels * texelX;  hi.x += padTexels * texelX;
+    lo.y -= padTexels * texelY;  hi.y += padTexels * texelY;
+
+    // Margin on z, a fraction of the range because the concern is floating-point rounding, not a sampling footprint.
+    // The box is exact, so a point exactly on the near or far plane could end up just outside depth [0, 1]. Both
+    // outcomes would be light leaks, not holes: near side, a caster is clipped in the shadow pass, so receivers behind
+    // it stay lit; far side, a receiver hits the "behind the far plane" early-out in SunShadowFactor, which returns
+    // 1.0 (lit; the pixel is still shaded, not discarded).
+    const float padZ = 0.01f * (hi.z - lo.z);
+    lo.z -= padZ;                hi.z += padZ;
+
+    DirectionalShadowFit fit;
+    fit.ViewProjection  = view * XMMatrixOrthographicOffCenterLH(lo.x, hi.x, lo.y, hi.y, lo.z, hi.z);
+    fit.TexelWorldSize  = (std::max)(hi.x - lo.x, hi.y - lo.y) / mapSize;
+    fit.DepthRangeWorld = hi.z - lo.z;
+    return fit;
+}
+
+
 // =====================================================================================
 //								        Sample
 // =====================================================================================
+
+XMMATRIX Sample9::SceneWorldMatrix()
+{
+    // See the comment at the declaration in Sample9.h.
+    return XMMatrixScaling(0.1f, 0.1f, 0.1f);
+}
 
 
 Sample9::Sample9()
@@ -290,6 +390,17 @@ bool Sample9::LoadContent()
             {
                 return textureKey(a) < textureKey(b);
             });
+
+        // World-space bounds of the whole scene: the sun's shadow map is fitted to them.
+        const XMMATRIX world = SceneWorldMatrix();
+        bool first = true;
+        for (const LoadedMeshPart& part : m_LoadedMeshParts)
+        {
+            BoundingBox partBounds;
+            part.boundingBox.Transform(partBounds, world);
+            if (first) { m_SceneBoundsWS = partBounds; first = false; }
+            else       { BoundingBox::CreateMerged(m_SceneBoundsWS, m_SceneBoundsWS, partBounds); }
+        }
     }
 
     // Create a Cubemap for the HDR panorama.
@@ -381,6 +492,19 @@ bool Sample9::LoadContent()
         m_GBufferRT.AttachTextureShared(AttachmentPoint::DepthStencil, sharedDepthTexture);
     }
 
+    // [Render Target] - the sun's shadow map: depth only, never resized.
+    // R32_TYPELESS lets the same resource be a D32_FLOAT depth target and an R32_FLOAT shader resource.
+    {
+        auto shadowDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R32_TYPELESS, SHADOW_MAP_SIZE, SHADOW_MAP_SIZE, 1, 1);
+        shadowDesc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+
+        D3D12_CLEAR_VALUE shadowClear;
+        shadowClear.Format = shadowDesc.Format;
+        shadowClear.DepthStencil = { 1.0f, 0 };
+
+        m_SunShadowMap.AttachTexture(AttachmentPoint::DepthStencil, Texture(shadowDesc, &shadowClear, TextureUsage::Depth, L"Sun Shadow Map"));
+    }
+
     // [Render Target] - SSAO raw + blur ping-pong targets (R8_UNORM, no depth)
     {
         auto aoDesc = CD3DX12_RESOURCE_DESC::Tex2D(DXGI_FORMAT_R8_UNORM, m_Width, m_Height, 1, 1);
@@ -455,11 +579,15 @@ bool Sample9::LoadContent()
         m_TonemapStage.Create(MakeTonemapStageDesc(app.GetRenderTarget()));
     }
 
-    // [SSAO] - stages built from stage descs + shader reflection
+    // [SSAO / SHADOWS] - stages built from stage descs + shader reflection
     {
         m_SSAOStage.Create(MakeSSAOStageDesc(m_SSAORawRT));
         m_SSAOBlurStage.Create(MakeSSAOBlurStageDesc(m_SSAOBlurRT));
-        m_SSAODebugCopyStage.Create(MakeSSAODebugCopyStageDesc(m_HDRColorOnlyRT));
+
+        // Shared by the SSAO debug views (AO_Raw / AO_Blurred) and the ShadowMap debug view.
+        m_DebugGrayStage.Create(MakeDebugGrayStageDesc(m_HDRColorOnlyRT));
+
+        m_ShadowDepthStage.Create(MakeShadowDepthStageDesc(m_SunShadowMap));
     }
 
     PixProfiler& profiler = Application::Get().GetPixProfiler();
@@ -608,6 +736,27 @@ void Sample9::OnUpdate()
         l.SpotAngle = XMConvertToRadians(45.0f);
         l.Attenuation = 0.0f;
     }
+
+    // Sun: direction TOWARD the sun from azimuth (from +Z toward +X) and elevation (above the horizon).
+    {
+        const float azimuth   = XMConvertToRadians(m_SunAzimuthDeg);
+        const float elevation = XMConvertToRadians(m_SunElevationDeg);
+        const XMVECTOR towardSun = XMVectorSet(std::cos(elevation) * std::sin(azimuth), std::sin(elevation), std::cos(elevation) * std::cos(azimuth), 0.0f);
+
+        XMStoreFloat3(&m_Sun.DirectionWS, towardSun);
+        m_Sun.Color     = m_SunColor;
+        m_Sun.Intensity = m_SunIntensity;
+
+        // Margin of 2 + PCF radius texels. The outermost PCF tap sits PCFRadius texels from the lookup point, and its
+        // bilinear compare (a 2x2 block of texels) needs the tap to be at least 0.5 texel inside the map. The remaining
+        // 1.5 texels cover the normal offset in SunShadowFactor() (SunShadow.hlsli), which shifts the lookup: enough for
+        // its default of 1 texel (about 1.14 on the finer axis, as the offset is converted with the larger texel side).
+        // A larger offset only means some taps read the white border; see FitDirectionalShadow.
+        const DirectionalShadowFit fit = FitDirectionalShadow(m_SceneBoundsWS, towardSun, SHADOW_MAP_SIZE, 2.0f + m_PCFRadiusTexels);
+        m_ShadowViewProjection  = fit.ViewProjection;
+        m_ShadowTexelWorldSize  = fit.TexelWorldSize;
+        m_ShadowDepthRangeWorld = fit.DepthRangeWorld;
+    }
 }
 
 // Helper to display a little (?) mark which shows a tooltip when hovered.
@@ -680,6 +829,7 @@ void Sample9::OnGUI()
     static bool showDemoWindow = false;
     static bool showOptions = true;
     static bool showSSAOOptions = true;
+    static bool showSunOptions = true;
 
     if (ImGui::BeginMainMenuBar())
     {
@@ -697,6 +847,7 @@ void Sample9::OnGUI()
             ImGui::MenuItem("ImGui Demo", nullptr, &showDemoWindow);
             ImGui::MenuItem("Tonemapping", nullptr, &showOptions);
             ImGui::MenuItem("SSAO", nullptr, &showSSAOOptions);
+            ImGui::MenuItem("Sun & Shadows", nullptr, &showSunOptions);
 
             ImGui::EndMenu();
         }
@@ -764,7 +915,7 @@ void Sample9::OnGUI()
             const char* modes[] = { "Final", "Albedo", "Normals", "PBR", "Depth",
                                     "DirectDiffuse", "DirectSpecular", "IndirectDiffuseIBL + IndirectSpecularIBL",
                                     "IndirectDiffuseIBL", "IndirectSpecularIBL",
-                                    "AO Raw", "AO Blurred"};
+                                    "AO Raw", "AO Blurred", "ShadowMap", "ShadowFactor"};
             static_assert(_countof(modes) == static_cast<size_t>(LightingViewMode::Count), "View mode names out of sync with LightingViewMode");
             int current = static_cast<int>(m_LightingViewMode);
 
@@ -774,7 +925,7 @@ void Sample9::OnGUI()
             }
 
             ImGui::SameLine();
-            ShowHelpMarker("Final - Normal lit output;\n Albedo - [RT0] Raw albedo;\n Normals - [RT1] World-space normals;\n PBR - [RT2] Roughness/Metalness/Emissive;\n Depth - Linear or Raw depth;\n DirectDiffuse;\n DirectSpecular;\n IndirectDiffuseIBL + IndirectSpecularIBL;\n IndirectDiffuseIBL;\n IndirectSpecularIBL;\n AO Raw - SSAO before blur;\n AO Blurred - SSAO after bilateral blur.");
+            ShowHelpMarker("Final - Normal lit output;\n Albedo - [RT0] Raw albedo;\n Normals - [RT1] World-space normals;\n PBR - [RT2] Roughness/Metalness/Emissive;\n Depth - Linear or Raw depth;\n DirectDiffuse;\n DirectSpecular;\n IndirectDiffuseIBL + IndirectSpecularIBL;\n IndirectDiffuseIBL;\n IndirectSpecularIBL;\n AO Raw - SSAO before blur;\n AO Blurred - SSAO after bilateral blur;\n ShadowMap - the sun's shadow map (depth, brightest = empty);\n ShadowFactor - sun shadow factor (brightest = lit). Like every view mode, these go through the tonemapper.");
         }
 
         {
@@ -867,6 +1018,36 @@ void Sample9::OnGUI()
         }
         ImGui::End();
     }
+
+    if (showSunOptions)
+    {
+        ImGui::Begin("Sun & Shadows", &showSunOptions);
+        {
+            ImGui::SliderFloat("Azimuth", &m_SunAzimuthDeg, 0.0f, 360.0f, "%.0f deg");
+            ImGui::SameLine(); ShowHelpMarker("Direction of the sun, measured from +Z toward +X.");
+            ImGui::SliderFloat("Elevation", &m_SunElevationDeg, 5.0f, 90.0f, "%.0f deg");
+            ImGui::SameLine(); ShowHelpMarker("Height of the sun above the horizon (90 = straight down).");
+            ImGui::ColorEdit3("Sun color", &m_SunColor.x);
+            ImGui::SliderFloat("Sun intensity", &m_SunIntensity, 0.0f, 30.0f);
+            ImGui::SameLine(); ShowHelpMarker("Like the point lights: color * intensity, no attenuation. 0 turns the sun off.");
+
+            ImGui::Separator();
+            ImGui::Checkbox("Shadows", &m_ShadowsEnabled);
+            ImGui::SameLine(); ShowHelpMarker("Off skips the shadow pass and lights everything (A/B for its cost).");
+            ImGui::SliderFloat("Depth bias (texels)", &m_ShadowBiasTexels, 0.0f, 5.0f);
+            ImGui::SameLine(); ShowHelpMarker("Receiver-side constant bias. Too small: acne (stripes on lit surfaces). Too large: peter-panning (light under objects). The slope-scaled bias is fixed in the pipeline state.");
+            ImGui::SliderFloat("Normal offset (texels)", &m_NormalOffsetTexels, 0.0f, 5.0f);
+            ImGui::SameLine(); ShowHelpMarker("Moves the lookup point along the surface normal before the comparison; fights acne on slanted surfaces.");
+            ImGui::SliderFloat("PCF radius (texels)", &m_PCFRadiusTexels, 0.0f, 2.5f);
+            ImGui::SameLine(); ShowHelpMarker("Softness of the shadow edge. 0 = one bilinear compare tap.");
+            ImGui::Text("Shadow texel: %.3f world units, depth range: %.0f", m_ShadowTexelWorldSize, m_ShadowDepthRangeWorld);
+
+            ImGui::Separator();
+            ImGui::Checkbox("Exclude point/spot lights", &m_ExcludeLocalLights);
+            ImGui::SameLine(); ShowHelpMarker("Leaves the point and spot lights out of the lighting, as a probe capture will: they are unshadowed and would leak into global illumination.");
+        }
+        ImGui::End();
+    }
 }
 
 void XM_CALLCONV ComputeMatrices(FXMMATRIX model, CXMMATRIX view, CXMMATRIX viewProjection, Mat& mat)
@@ -886,6 +1067,39 @@ void Sample9::OnRender()
     auto commandList = commandQueue.GetCommandList();
     PixProfiler& profiler = app.GetPixProfiler();
 
+
+    // 0. Sun shadow map: depth-only, alpha-tested, from the sun's point of view.
+    //    Skipped when shadows are OFF, except for the ShadowMap debug view (which needs the map).
+    if (m_ShadowsEnabled || m_LightingViewMode == LightingViewMode::ShadowMap)
+    {
+        PIX_SCOPE_MARKER(profiler, commandList->GetGraphicsCommandList().Get(), L"SHADOW_MAP");
+
+        commandList->ClearDepthStencilTexture(*m_SunShadowMap.GetTexture(AttachmentPoint::DepthStencil), D3D12_CLEAR_FLAG_DEPTH);
+        commandList->SetRenderTarget(m_SunShadowMap);
+        commandList->SetViewport(m_SunShadowMap.GetViewport());
+        commandList->SetScissorRect(m_ScissorRect);
+
+        m_ShadowDepthStage.Bind(*commandList);
+
+        ShadowDepthMat shadowMat;
+        shadowMat.WorldLightViewProjection = SceneWorldMatrix() * m_ShadowViewProjection;
+        m_ShadowDepthStage.SetCB(*commandList, "ShadowMatCB", shadowMat);
+
+        // No frustum culling: the map covers the whole scene so probe captures (any direction) can use it.
+        // Parts are sorted by texture, so the diffuse texture only changes between groups.
+        ID3D12Resource* currentDiffuse = nullptr;
+        for (auto& part : m_LoadedMeshParts)
+        {
+            ID3D12Resource* const diffuse = part.diffuseTexture.GetD3D12Resource().Get();
+            if (diffuse != currentDiffuse)
+            {
+                m_ShadowDepthStage.SetSRV(*commandList, "DiffuseTexture", part.diffuseTexture);
+                currentDiffuse = diffuse;
+            }
+
+            part.mesh->Draw(*commandList);
+        }
+    }
 
     // 1. Clear the render targets.
     {
@@ -976,12 +1190,7 @@ void Sample9::RenderDeferred(std::shared_ptr<CommandList> commandList, DirectX::
         // Render meshes into G-Buffer (same loop as forward, but no lights needed)
         // RENDER MODEL
         {
-            float scale = 1 / 10.0f;
-
-            XMMATRIX translationMatrix = XMMatrixTranslation(0.0f, 0.0f, 0.0f);
-            XMMATRIX rotationMatrix = XMMatrixIdentity();
-            XMMATRIX scaleMatrix = XMMatrixScaling(scale, scale, scale);
-            XMMATRIX worldMatrix = scaleMatrix * rotationMatrix * translationMatrix;
+            XMMATRIX worldMatrix = SceneWorldMatrix();
 
             Mat matrices;
             ComputeMatrices(worldMatrix, viewMatrix, viewProjectionMatrix, matrices);
@@ -1124,21 +1333,37 @@ void Sample9::RenderDeferred(std::shared_ptr<CommandList> commandList, DirectX::
         }
     }
 
-    // === DEBUG: AO_Raw / AO_Blurred - show AO as grayscale and skip lighting ===
-    if (m_LightingViewMode == LightingViewMode::AO_Raw || m_LightingViewMode == LightingViewMode::AO_Blurred)
+    // === DEBUG: AO_Raw / AO_Blurred / ShadowMap - show one channel as grayscale and skip lighting ===
+    if (m_LightingViewMode == LightingViewMode::AO_Raw || m_LightingViewMode == LightingViewMode::AO_Blurred ||
+        m_LightingViewMode == LightingViewMode::ShadowMap)
     {
-        PIX_SCOPE_MARKER(profiler, commandList->GetGraphicsCommandList().Get(), L"SSAO_DEBUG_VIEW");
+        PIX_SCOPE_MARKER(profiler, commandList->GetGraphicsCommandList().Get(), L"GRAY_DEBUG_VIEW");
 
         commandList->SetRenderTarget(m_HDRColorOnlyRT);
         commandList->SetViewport(m_HDRColorOnlyRT.GetViewport());
         commandList->SetScissorRect(m_ScissorRect);
 
-        m_SSAODebugCopyStage.Bind(*commandList);
+        m_DebugGrayStage.Bind(*commandList);
 
-        const RenderTarget& aoSource = (m_LightingViewMode == LightingViewMode::AO_Raw) ? m_SSAORawRT : m_SSAOBlurRT;
-        m_SSAODebugCopyStage.SetSRV(*commandList, "AOTex", *aoSource.GetTexture(AttachmentPoint::Color0));
+        if (m_LightingViewMode == LightingViewMode::ShadowMap)
+        {
+            // The map is square: show it as a centered square (black bars around), not stretched to the window.
+            const FLOAT black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+            commandList->ClearTexture(*m_HDRColorOnlyRT.GetTexture(AttachmentPoint::Color0), black);
 
-        m_SSAODebugCopyStage.DrawFullscreenTriangle(*commandList);
+            const XMUINT2 size = m_HDRColorOnlyRT.GetSize();
+            const float side = static_cast<float>((std::min)(size.x, size.y));
+            commandList->SetViewport(CD3DX12_VIEWPORT((size.x - side) * 0.5f, (size.y - side) * 0.5f, side, side));
+
+            m_DebugGrayStage.SetSRV(*commandList, "Source", *m_SunShadowMap.GetTexture(AttachmentPoint::DepthStencil));
+        }
+        else
+        {
+            const RenderTarget& aoSource = (m_LightingViewMode == LightingViewMode::AO_Raw) ? m_SSAORawRT : m_SSAOBlurRT;
+            m_DebugGrayStage.SetSRV(*commandList, "Source", *aoSource.GetTexture(AttachmentPoint::Color0));
+        }
+
+        m_DebugGrayStage.DrawFullscreenTriangle(*commandList);
 
         return;
     }
@@ -1154,14 +1379,28 @@ void Sample9::RenderDeferred(std::shared_ptr<CommandList> commandList, DirectX::
         m_DeferredLightingStage.Bind(*commandList);
 
         DeferredLightingCommon deferredLightingCommon;
-        deferredLightingCommon.NumPointLights = static_cast<uint32_t>(m_PointLights.size());
-        deferredLightingCommon.NumSpotLights = static_cast<uint32_t>(m_SpotLights.size());
+        // The light buffers are uploaded even when excluded (an empty upload throws): only the counts go to 0.
+        deferredLightingCommon.NumPointLights = m_ExcludeLocalLights ? 0u : static_cast<uint32_t>(m_PointLights.size());
+        deferredLightingCommon.NumSpotLights = m_ExcludeLocalLights ? 0u : static_cast<uint32_t>(m_SpotLights.size());
+        deferredLightingCommon.Sun = m_Sun;
         deferredLightingCommon.InverseViewProjectionMatrix = XMMatrixInverse(nullptr, viewProjectionMatrix);
         XMStoreFloat3(&deferredLightingCommon.CameraPositionWS, m_Camera.get_Translation()); // set deferredLightingCommon.CameraPositionW
         deferredLightingCommon.LightingViewMode = static_cast<uint32_t>(m_LightingViewMode);
 
         // CBs:
         m_DeferredLightingStage.SetCB(*commandList, "LightPropertiesCB", deferredLightingCommon);
+
+        // Sun shadow: always bound (a stage must have every binding), ShadowsEnabled = 0 makes the lookup return 1.
+        ShadowParams shadowParams;
+        shadowParams.ShadowViewProjection = m_ShadowViewProjection;
+        shadowParams.DepthBias            = m_ShadowBiasTexels * m_ShadowTexelWorldSize / m_ShadowDepthRangeWorld;
+        shadowParams.NormalOffsetWS       = m_NormalOffsetTexels * m_ShadowTexelWorldSize;
+        shadowParams.PCFRadiusTexels      = m_PCFRadiusTexels;
+        shadowParams.InvShadowMapSize     = 1.0f / SHADOW_MAP_SIZE;
+        shadowParams.ShadowsEnabled       = m_ShadowsEnabled ? 1u : 0u;
+        shadowParams._Pad[0] = shadowParams._Pad[1] = shadowParams._Pad[2] = 0;
+        m_DeferredLightingStage.SetCB(*commandList, "ShadowCB", shadowParams);
+        m_DeferredLightingStage.SetSRV(*commandList, "ShadowMap", *m_SunShadowMap.GetTexture(AttachmentPoint::DepthStencil));
 
         // Light buffers
         m_DeferredLightingStage.UploadAndSetSRV(*commandList, "PointLights", m_PointLights);

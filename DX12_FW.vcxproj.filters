@@ -402,6 +402,12 @@
     </FxCompile>
   </ItemGroup>
   <ItemGroup>
+    <None Include="Framework\Shaders\BRDF.hlsli">
+      <Filter>Src\Shaders</Filter>
+    </None>
+    <None Include="Framework\Shaders\LightingViewModes.hlsli">
+      <Filter>Src\Shaders</Filter>
+    </None>
     <None Include="Framework\Shaders\IBL\IBL_Helpers.hlsli">
       <Filter>Src\Shaders\IBL</Filter>
     </None>

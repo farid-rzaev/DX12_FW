@@ -93,6 +93,18 @@ D3D12_VIEWPORT RenderTarget::GetViewport(DirectX::XMFLOAT2 scale, DirectX::XMFLO
         }
     }
 
+    // A depth-only target (e.g. a shadow map) has no color attachments: take the depth buffer's size.
+    if (width == 0 && height == 0)
+    {
+        const std::shared_ptr<Texture> pDepth = m_Textures[AttachmentPoint::DepthStencil];
+        if (pDepth && pDepth->IsValid())
+        {
+            auto desc = pDepth->GetD3D12ResourceDesc();
+            width = desc.Width;
+            height = desc.Height;
+        }
+    }
+
     D3D12_VIEWPORT viewport = {
         (width * bias.x),       // TopLeftX
         (height * bias.y),      // TopLeftY

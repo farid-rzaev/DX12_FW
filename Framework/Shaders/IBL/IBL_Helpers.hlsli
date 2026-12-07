@@ -1,7 +1,7 @@
 #ifndef IBL_HELPERS_HLSLI
 #define IBL_HELPERS_HLSLI
 
-static const float PI = 3.14159265359;
+#include "Framework/Shaders/BRDF.hlsli"   // PI
 static const float TWO_PI = 2.0 * PI;
 static const float HALF_PI = PI / 2.0;
 

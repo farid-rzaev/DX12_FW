@@ -519,8 +519,10 @@ std::unique_ptr<PipelineStage::Pipeline> PipelineStage::BuildPipeline(const Grap
     const Shader ps = shaders.size() > 1 ? shaders[1] : Shader();
 
     const D3D12_PRIMITIVE_TOPOLOGY_TYPE topologyType = TopologyTypeFor(desc.Topology);
-    ThrowIfFailed(desc.PS.empty() || !desc.RTVFormats.empty(),
-                  "PipelineStage: RTVFormats are empty - call GraphicsStageDesc::SetOutputs or set them explicitly.");
+    // A pixel shader needs somewhere to write: a color target, or a depth target (alpha-tested depth-only pass, e.g. a shadow map).
+    // Forgetting SetOutputs leaves both empty and is still caught here.
+    ThrowIfFailed(desc.PS.empty() || !desc.RTVFormats.empty() || desc.Depth.Format != DXGI_FORMAT_UNKNOWN,
+                  "PipelineStage: RTVFormats and the depth format are empty - call GraphicsStageDesc::SetOutputs or set them explicitly.");
     ThrowIfFailed(desc.RTVFormats.size() <= D3D12_SIMULTANEOUS_RENDER_TARGET_COUNT, "PipelineStage: too many RTVFormats.");
 
     auto pipeline = std::make_unique<Pipeline>();
