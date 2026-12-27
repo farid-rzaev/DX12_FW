@@ -14,7 +14,7 @@ float3 FaceUvToDirection(float2 uv, uint faceIndex)
     
     // Dir vector points from the center of the coordinate system towards a point on a cube plane: +X/-X/+Y/-Y/+Z/-Z.
     // I.e. a vector from the origin outward through the point on the cube (then normalized onto the sphere).
-    // It means "the direction this texel represents" = outward from the probe/cube cente
+    // It means "the direction this texel represents" = outward from the probe/cube center
     // -
     // So for the +X face, at the face center you get dir ~ (+1, 0, 0): it goes from the center toward the +X side 
     // of the cube and on into "that direction in the world / sky."
@@ -143,7 +143,7 @@ float3 ImportanceSampleGGX(float2 Xi, float3 N, float roughness)
 
     // Build TBN to transform H to world space.
     // --
-    // Same TBN as in Deferred Irradiance. We rottate tangent-space H into world-space around actual normal N
+    // Same idea as the TBN in Deferred Irradiance, but with a different "up" vector. We rotate tangent-space H into world-space around actual normal N
     float3 up = abs(N.z) < 0.999 ? float3(0, 0, 1) : float3(1, 0, 0);
     float3 T = normalize(cross(up, N));
     float3 B = cross(N, T);

@@ -267,14 +267,14 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     // How that maps to the shader
     //   * Shader uses float3 F0 = lerp(float3(0.04), albedo, metalness);
     //     * metalness = 0 -> F0 = neutral dielectric (monochrome).
-    //     * metalness = 1 -> F0 = albedo (shader treats albedo as the metal’s specular F0).
+    //     * metalness = 1 -> F0 = albedo (shader treats albedo as the metal's specular F0).
     //   * Diffuse is modulated/killed by (1 - metalness) and also by (1 - F) so:
     //     * Dielectric: small neutra/acromatic specular + diffuse colored albedo.
     //     * Metal: diffuse removed, color comes from specular (F) which is tinted by F0. And is often tinted by albedo proportionally to metalness.    
     
     // Practical artist / engine notes
     //  * In the metallic workflow the baseColor/albedo texture must be authored differently:
-    //    * For dielectrics - it’s the diffuse albedo (pigment).
+    //    * For dielectrics - it's the diffuse albedo (pigment).
     //    * For metals      - it should encode the surface reflectance (F0) — artists usually paint the baseColor so that metal pixels are the metal F0.
     //  * Ensure textures are in linear space for lighting calculations. Cuz artists often author albedo in sRGB space,
     //      so you may need to convert it to linear space before using it in lighting calculations in the shader.  
@@ -282,7 +282,7 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     
     // Why Specular reflection has color, but Diffuse reflection doesn't have color (achromatic)?
     //  * Specular - is light reflected at (or very near) the surface (didn't get too deep to sample pigments) -
-    //    it hasn’t sampled the material’s pigments/absorption, so its color comes from the surface optical constants.
+    //    it hasn't sampled the material's pigments/absorption, so its color comes from the surface optical constants.
 	//  * Diffuse - is light that enters deep in the material, scatters many times, is selectively absorbed by pigments, then re-emerges -
     //    that multiple scattering + wavelength-dependent absorption is what gives the diffuse color.
     

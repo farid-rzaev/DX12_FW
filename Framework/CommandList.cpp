@@ -697,8 +697,7 @@ void CommandList::PanoToCubemap(const Texture& inPanoTexture, Texture& outCubema
         auto stagingResource = cubemapResource;
         Texture stagingTexture(stagingResource);
 
-        // If the passed-in resource does not allow for UAV access then create
-        // a staging resource that is used to generate the cubemap.
+        // If the passed-in resource does not allow for UAV access then create a staging resource that is used to generate the cubemap.
         if ((cubemapDesc.Flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0)
         {
             auto stagingDesc = cubemapDesc;
@@ -812,7 +811,7 @@ void CommandList::EnvToIrradianceCubemap(const Texture& inCubemapTexture, const 
 
         // pDesc = nullptr => D3D will guess defaults from resource: format and dimension (if NOT TYPELESS).
         // If the resource is Buffer:  UAV will cover the entire buffer. It will be treated as a typed buffer (not raw/structured unless explicitly defined). ["Use the whole buffer, interpreted using its format."]
-        // If the resource is Texture: It will use - Mip level 0 (the highest resolution). If it’s an Array Texture: will use All array slices. ["Bind the top-level mip of the texture, across all slices."]
+        // If the resource is Texture: It will use - Mip level 0 (the highest resolution). If it's an Array Texture: will use All array slices. ["Bind the top-level mip of the texture, across all slices."]
         stage.SetUAV(*this, "OutputIrradiance", outIrradianceTexture, &uavDesc);
 
 		// Output size = 32. Thread group size = 8. Dispatch(4, 4, 6) will generate a 32x32 cubemap face (with 6 faces) in a single dispatch.

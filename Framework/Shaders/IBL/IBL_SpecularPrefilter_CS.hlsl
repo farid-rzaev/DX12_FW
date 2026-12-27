@@ -1,9 +1,13 @@
+//-----------------------------------------------------------------------------------------------------------------------------------
+// SHORT_DESCRIPTION:
+//-----------------------------------------------------------------------------------------------------------------------------------
 // Builds a cubemap where:
 // - each mip level = one roughness level;
 // - each pixel direction N on that face stores:
 //   "if a surface normal points to N, what average specular environment reflection should it get at this roughness?"
 // 
 // So unlike irradiance (diffuse), this keeps VIEW-DEPENDENT glossy behavior by prefiltering with a GGX-like distribution.
+//-----------------------------------------------------------------------------------------------------------------------------------
 
 #include "IBL_Helpers.hlsli"
 
@@ -21,6 +25,10 @@ RWTexture2DArray<float4> OutputMip  : register(u0);
 
 SamplerState LinearClampSampler     : register(s0);
 
+// Dispatch(16, 16, 6);
+// Dispatch(8,  8,  6);
+// ...
+// Dispatch(1,  1,  6);
 [numthreads(8, 8, 1)]
 void main(uint3 DTid : SV_DispatchThreadID)
 {
@@ -58,14 +66,16 @@ void main(uint3 DTid : SV_DispatchThreadID)
         // --
         // Contrast with irradiance shader:
         //   In irradiance, we also start from a direction N on the cubemap face, but we loop phi/theta on the hemisphere explicitly (nested loops over angles).
-        //   In specular prefilter, we loop 1024 Hammersley points instead, because we w    ant samples BIASED TOWARD the GGX lobe (importance sampling), 
+        //   In specular prefilter, we loop 1024 Hammersley points instead, because we want samples BIASED TOWARD the GGX lobe (importance sampling), 
         //   not a uniform grid on the hemisphere.
         float2 Xi = Hammersley(i, SAMPLE_COUNT);
         
         // H: half-vector sampled according to GGX distribution.
+        // H is the microfacet normal: the normal of one tiny mirror on the surface. V is reflected around H (not around N) to get L.
         // --
-        // Hemisphere around N - a 3D half-vector H that represents a microfacet orientation. 
-        // Importance-sampled to focus on directions that contribute more to the final reflection, especially at higher roughness levels.
+        // These 1024 samples of H form a hemisphere around N. So H is a 3D half-vector that represents a microfacet orientation.
+        // It is called the half-vector because it lies exactly halfway between V and L.
+        // Importance-sampled to focus on directions that contribute more to the final reflection, especially at lower roughness levels (the lobe is narrow there).
         float3 H = ImportanceSampleGGX(Xi, N, Roughness);
         
         // L: reflected light direction from V around H.

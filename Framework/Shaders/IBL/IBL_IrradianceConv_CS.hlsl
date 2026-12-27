@@ -49,15 +49,15 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
     // We loop over Phi and Theta to cover the hemisphere around the normal N. 
     // For each (phi, theta) pair, we compute the corresponding direction vector in world space, 
     // sample the source cubemap in that direction, and accumulate the irradiance contribution weighted by 
-    // cos(theta) * sin(theta) (the Jacobian of the spherical coordinates).
+    // cos(theta) * sin(theta)    <- where [cos(theta) is Lambert's cosine law;  sin(theta) is the Jacobian of the spherical coordinates.]
     // --
     // THETA: in local coordinates where ts.z is the axis from "south" of the patch to "north":
     // Theta = 0 -> ts = (0,0,1) -> point at the pole (here aligned with N after we rewrite dir = … + ts.z * N).
     // Theta = PI/2 -> cos(theta)=0, sin(theta)=1 -> ts = (cos Phi, sin Phi, 0) -> points on the equator (rim of the hemisphere), 90° from the pole.
-    // So Theta is not "latitude from equator"; it’s colatitude / polar angle from the pole N: from 0 at N out to PI/2 at the horizon of that hemisphere.
+    // So Theta is not "latitude from equator"; it's colatitude / polar angle from the pole N: from 0 at N out to PI/2 at the horizon of that hemisphere.
     // --
-    // In other words - Phi (0 to 2PI) is used represent the 2d rim around the sphere ts = (cos Phi, sin Phi, 0).
-    // And Theta (0 to PI/2) represents the "Hight" cos(theta) of the unit sphere: 0 in the center of the sphere (cos pi/2), 1 peak point ON the sphere (cos 0).
+    // In other words - Phi (0 to 2PI) is used to represent the 2d rim around the sphere ts = (cos Phi, sin Phi, 0).
+    // And Theta (0 to PI/2) represents the "Height" cos(theta) of the unit sphere: 0 in the center of the sphere (cos pi/2), 1 peak point ON the sphere (cos 0).
     
     // As a result:
     // 1. ts - is a unit hemisphere facing in the +Z direction: ts in ([-1,1], [-1,1], [0,1]). So it's a local space hemisphere.
@@ -68,9 +68,9 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
     //    E(N) = INT L_i(w) * dot(N, w) dw
     //          where: - L_i is the incoming radiance from direction w (sampled from the cubemap)
     //                 - dot(N, w) = [Lambert's cosine law, which gives us the cos(theta) term (theta is the angle between N and w)] = cos(theta)
-    //                 - dw = [the Jacobian of the spherical coordinates, which gives us the sin(theta) term] = sin(theta) dTheta dPhi   <<-- see more detailes below
+    //                 - dw = [the Jacobian of the spherical coordinates, which gives us the sin(theta) term] = sin(theta) dTheta dPhi   <<-- see more details below
     //    Intuition:
-    //              cos(theta) (= dot(N*w)) - physics: light hitting a Lambertian surface at a grazing angle delivers less energy per unit area. 
+    //              cos(theta) (= dot(N,w)) - physics: light hitting a Lambertian surface at a grazing angle delivers less energy per unit area. 
     //                      A direction perpendicular to the surface (theta = 0) has full weight 1; a direction along the horizon (theta = pi/2) 
     //                      has weight 0.
     //              sin(theta) - geometry of integration: when we parameterize the hemisphere with (theta, phi), equal steps in theta and phi 
@@ -103,12 +103,12 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
             //   But, below in shader, we dropped multiplication by [dTheta * dPhi]
             //   Technically we can multiply irradiance by dTheta * dPhi after the loop, but instead of that we do: PI * irradiance / samples.
             //   So PI/samples is not literally the same as dTheta*dPhi for my grid:
-            //     * dTheta  = (PI/2)/90, dPhi = 2PI/360  =>  dTheta * dPhi = PI^2 / 32400 
-            //     * samples = 360 × 90 = 32400           =>  PI/samples    = PI / 32400
+            //     * dTheta  = (PI/2)/90;         dPhi = 2PI/360  =>  dTheta * dPhi = PI^2 / 32400 
+            //     * samples = 360 × 90 = 32400                   =>  PI/samples    = PI / 32400
             //   As a result:
             //     dTheta * dPhi = PI * (PI/samples)
 
-            //   So the shader uses: (PI/sampes) * SUM() - which is PI times smaller than the TRUE Riemann integral.
+            //   But the shader uses: (PI/samples) * SUM() - which is PI times less than the TRUE Riemann integral.
             //   So PI * sum / samples is not "we dropped dTheta*dPhi from integral and recovered it exactly with PI". It's a different scaling: PI * (sample average).
             
             // NOTE_2:
@@ -116,9 +116,9 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
             //      if L = 1  =>  K = INT INT cos(theta) * sin(theta) dTheta dPhi = PI
             //                        let's call: S_0 = SUM_i cos(theta_i) * sin(theta_i) 
             
-            //   For K, proper Riemann: K ~= (dTheta * dPhi) * S_0 = (PI^2 / samples) * S_0
-            //   In our shader:   K_shader = (PI / samples) * S_0
-            // So, our K_shader is not an exact Riemann recovery. 
+            //      For K, proper Riemann: K ~= (dTheta * dPhi) * S_0 = (PI^2 / samples) * S_0
+            //      In our shader:   K_shader = (PI / samples) * S_0
+            // So, our shader code is not an exact Riemann recovery. 
             
             // NOTE_3:
             //   Let's see what does (PI / samples) mean.
@@ -140,7 +140,7 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
             // Many tutorials store something closer to average incoming radiance (or absorb PI in the later albedo/PI BRDF).
             // That's a convention issue when we hook up deferred lighting — not a bug in our understanding of the hemisphere.
             // --
-            // So for constant white L=1 we kinda scale the the average INT INT {cos*sin}=<cos,sin>=PI by PI so that after dividing by AREA=PI^2,
+            // So for constant white L=1 we kinda scale theintegral INT INT {cos*sin}=PI by PI so that after dividing by AREA=PI^2,
             // we would get irradiance=1 for constant white light L.
             
             // ------------------ FINALLY --------------------------
@@ -162,8 +162,8 @@ void main(uint3 DTid : SV_DispatchThreadID) // global thread ID: (0,0,0) ... (31
         }
     }
     
-    irradiance = PI * irradiance / samples; // mutiplying irradiance by (PI/samples) instead of dTheta*dPhi
+    irradiance = PI * irradiance / samples; // multiplying irradiance by (PI/samples) instead of dTheta*dPhi
     
-    // In the end, from Radiance in high resolution cubemap, we got Irradiance by integrating incoming radiance over the hemisphere around N and applying the cosine-weighting and Jacobian terms.
+    // In the end, from Radiance in high resolution cubemap, we got Irradiance / PI by integrating incoming radiance over the hemisphere around N and applying the cosine-weighting and Jacobian terms.
     OutputIrradiance[uint3(texCoord, faceIndex)] = float4(irradiance, 1.0);
 }

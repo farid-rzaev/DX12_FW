@@ -139,7 +139,7 @@ static void flipWindingOrder(aiFace &f) {
 
 // ------------------------------------------------------------------------------------------------
 // Duplicates a face and inverts it. Also duplicates all vertices (so the new face gets its own
-// set of normals and isn’t smoothed against the original).
+// set of normals and isn't smoothed against the original).
 static void buildBacksideOfFace(const aiFace &origFace, aiFace *&outFaces, aiVector3D *&outVertices, const aiVector3D *allVertices,
     aiVector3D *&outUV, const aiVector3D *allUV, unsigned &curIdx) {
     auto &newFace = *outFaces++;

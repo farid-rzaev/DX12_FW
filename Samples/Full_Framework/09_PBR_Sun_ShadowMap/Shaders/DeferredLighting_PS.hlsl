@@ -180,7 +180,7 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     // ======================================================================================================================
     //                          Why F0 is scalar/achromatic for dielectrics?
     // ======================================================================================================================
-    //                As F0 is a specular term, and specular reflection is just an intencity highlight, 
+    //                As F0 is a specular term, and specular reflection is just an intensity highlight, 
     //                it should always be scalar. But then for Metals, F0 has a color... How come?
     // =======================================================================================================================
     
@@ -201,14 +201,14 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     //  * Copper reflects red wavelengths more than green/blue
     //  * This is physical - it's baked into the material's electromagnetic properties, not added pigment
     
-    // Metalic mostly derived from the albedo as most of the light is reflected and we take/reflect the color from the surface (albedo).
+    // Metallic mostly derived from the albedo as most of the light is reflected and we take/reflect the color from the surface (albedo).
     // Metallic F0 values are typically 0.3+:
     //   Gold: F0 ~ (1.0, 0.766, 0.336)
     //   Copper: F0 ~ (0.955, 0.637, 0.538)
     //   Iron: F0 ~ (0.562, 0.565, 0.578)
     
     // =======================================================================================================================
-    //                                  More scintific and precise explanation
+    //                                  More scientific and precise explanation
     // =======================================================================================================================
     
     // Physically F0 is a scalar for simple dielectrics and a colored (wavelength-dependent) value for metals. 
@@ -234,22 +234,22 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     // How that maps to the shader
     //   * Shader uses float3 F0 = lerp(float3(0.04), albedo, metalness);
     //     * metalness = 0 -> F0 = neutral dielectric (monochrome).
-    //     * metalness = 1 -> F0 = albedo (shader treats albedo as the metal’s specular F0).
+    //     * metalness = 1 -> F0 = albedo (shader treats albedo as the metal's specular F0).
     //   * Diffuse is modulated/killed by (1 - metalness) and also by (1 - F) so:
-    //     * Dielectric: small neutra/acromatic specular + diffuse colored albedo.
+    //     * Dielectric: small neutral/achromatic specular + diffuse colored albedo.
     //     * Metal: diffuse removed, color comes from specular (F) which is tinted by F0. And is often tinted by albedo proportionally to metalness.    
     
     // Practical artist / engine notes
     //  * In the metallic workflow the baseColor/albedo texture must be authored differently:
-    //    * For dielectrics - it’s the diffuse albedo (pigment).
+    //    * For dielectrics - it's the diffuse albedo (pigment).
     //    * For metals      - it should encode the surface reflectance (F0) — artists usually paint the baseColor so that metal pixels are the metal F0.
     //  * Ensure textures are in linear space for lighting calculations. Cuz artists often author albedo in sRGB space,
     //      so you may need to convert it to linear space before using it in lighting calculations in the shader.  
     //  * If you need higher physical accuracy, store measured n,k (or precomputed RGB F0) separately instead of overloading albedo.
     
-    // Why Specular reflection has color, but Diffuse reflection doesn't have color (achromatic)?
+    // Why does Diffuse reflection have color, but Specular reflection doesn't (achromatic, for non-metals)?
     //  * Specular - is light reflected at (or very near) the surface (didn't get too deep to sample pigments) -
-    //    it hasn’t sampled the material’s pigments/absorption, so its color comes from the surface optical constants.
+    //    it hasn't sampled the material's pigments/absorption, so its color comes from the surface optical constants.
 	//  * Diffuse - is light that enters deep in the material, scatters many times, is selectively absorbed by pigments, then re-emerges -
     //    that multiple scattering + wavelength-dependent absorption is what gives the diffuse color.
     
@@ -351,7 +351,9 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     float3 kD_ibl = (1.0 - kS_ibl) * (1.0 - metalness);
     
     // DIFFUSE IBL: pre-convolved irradiance along normal
-    // Irradiance cubemap already stores hemisphere integral — do NOT divide by PI again
+    // Do NOT divide by PI here, unlike the direct and local lights above (kD * albedo / PI).
+    // The irradiance cubemap stores the hemisphere integral already divided by PI, 
+    // so the "/ PI" of the diffuse BRDF is already in it (see IBL_IrradianceConv_CS.hlsl).
     float3 irradiance = AmbientIrradianceCube.Sample(linearClampSampler, normalWS).rgb;
     float3 indirectDiffuseIBL = kD_ibl * albedo * irradiance * ssao;
     
@@ -368,10 +370,10 @@ float4 main(float2 texCoord : TEXCOORD /*UV space*/) : SV_Target
     float3 prefilteredColor = SpecularPrefilterCube.SampleLevel(linearClampSampler, R, lod).rgb;
     
     // BRDF LUT stores (A, B) for: specularIBL
-    // Correct phisically based formula for specularIBL = prefilteredColor * (F0 * A + B);
-    // But here we use non phisically based approximation: specularIBL = prefilteredColor * (F_ibl * A + B);
+    // Correct physically based formula for specularIBL = prefilteredColor * (F0 * A + B);
+    // But here we use non physically based approximation: specularIBL = prefilteredColor * (F_ibl * A + B);
     // The difference is an extra (1-F0)*(1-NdotV)^5 term in F_ibl instead of just F0. This double-counts the grazing-angle Fresnel.
-    // It makes IBL specular look brighter and more dramatic at grazing angles. For more details see IBL_BRDF_LUT_CS.hlsl - STEP_6.
+    // It makes IBL specular look brighter and more dramatic at grazing angles. For more details see IBL_BRDF_LUT_CS.hlsl - section 7, NOTE_3.
     float2 envBRDF = BrdfLut.Sample(linearClampSampler, float2(NdotV, roughness)).rg;
     float3 indirectSpecularIBL = prefilteredColor * (F_ibl * envBRDF.x + envBRDF.y);
 #endif
